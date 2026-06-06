@@ -1,0 +1,56 @@
+HELP.md
+.gradle
+build/
+!gradle/wrapper/gradle-wrapper.jar
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+bin/
+!**/src/main/**/bin/
+!**/src/test/**/bin/
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+out/
+!**/src/main/**/out/
+!**/src/test/**/out/
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+
+### VS Code ###
+.vscode/
+
+### DevBooks extraction lab (Proposal 00) ###
+# Input PDFs (copyrighted, large) and generated extractor output are not versioned.
+input/books/**
+!input/books/.gitkeep
+output/**
+!output/.gitkeep
+# Keep the human decision record (not regenerable extractor output).
+!output/extraction-decision.md
+# Python lab artifacts
+.venv/
+__pycache__/
+*.pyc
+
+### DevBooks extraction service (Proposal 01) ###
+# Shared file-drop dir between Python service and Java API (generated artifacts).
+shared/markdown/**
+!shared/markdown/.gitkeep
+# Local ML model caches are not versioned (downloaded on the GPU host).
