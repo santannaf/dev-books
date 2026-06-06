@@ -55,3 +55,10 @@ Gotchas conhecidos: Python <3.14 (torch); rodar uvicorn com --app-dir extraction
 variáveis DEVBOOKS_INPUT_DIR e DEVBOOKS_SHARED_DIR; GPU serializada (1 job por vez) e modelos
 do Marker carregados 1x na subida (lifespan).
 ```
+
+
+/opsx:apply foundation-postgres-pgvector
+/opsx:apply ingestion-pipeline
+/opsx:apply chunking-embeddings
+/opsx:apply hybrid-search-rerank
+/opsx:apply rag-chat-citations

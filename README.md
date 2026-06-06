@@ -59,6 +59,13 @@ cd extraction-service && PYTHONPATH=. ../.venv/bin/python -m unittest discover -
 
 - **P00 — validação de extração** (✅ feito): lab comparou extratores; decisão **Marker + PyMuPDF**. Ver `openspec/changes/validate-pdf-extraction/` e o lab em `scripts/`.
 - **P01 — extraction-service** (este): serviço Python + API Java orquestradora.
-- **Próximas:** Postgres + pgvector, pipeline de ingestão, chunking + embeddings, busca híbrida + rerank, chat RAG.
+- **Próximas** (já propostas em `openspec/changes/`, aplicar nesta ordem):
+  1. `foundation-postgres-pgvector` — Postgres + pgvector + Flyway; job store → Postgres
+  2. `ingestion-pipeline` — `document.md` → `Document` no Postgres (idempotente)
+  3. `chunking-embeddings` — chunking + embeddings (modelo dedicado) no pgvector
+  4. `hybrid-search-rerank` — busca vetorial + lexical + RRF + rerank
+  5. `rag-chat-citations` — chat RAG com Claude e citações
+
+Cada uma tem `proposal.md` / `design.md` / `specs/` / `tasks.md`. Implementar com `/opsx:apply <nome>`.
 
 > O lab da fase 00 (`scripts/`, `output/`) permanece para comparação manual; mantém só `marker` e `pymupdf`.
