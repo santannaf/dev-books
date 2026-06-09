@@ -15,6 +15,7 @@ import santannaf.dev.books.entities.ExtractionStatus;
 import santannaf.dev.books.entities.ExtractorName;
 import santannaf.dev.books.exceptions.JobNotFoundException;
 import santannaf.dev.books.exceptions.MarkdownNotFoundException;
+import santannaf.dev.books.providers.ExtractionCompletedListener;
 import santannaf.dev.books.providers.FindExtractionJobProvider;
 import santannaf.dev.books.providers.GetExtractionStatusProvider;
 import santannaf.dev.books.providers.ReadMarkdownProvider;
@@ -27,8 +28,9 @@ class GetExtractionResultUseCaseTest {
     private final GetExtractionStatusProvider status = mock(GetExtractionStatusProvider.class);
     private final SaveExtractionJobProvider save = mock(SaveExtractionJobProvider.class);
     private final ReadMarkdownProvider read = mock(ReadMarkdownProvider.class);
+    private final ExtractionCompletedListener completed = mock(ExtractionCompletedListener.class);
     private final GetExtractionResultUseCase useCase =
-            new GetExtractionResultUseCase(find, status, save, read);
+            new GetExtractionResultUseCase(find, status, save, read, completed);
 
     private void jobExists() {
         when(find.find("j1")).thenReturn(Optional.of(ExtractionJob.running("j1", "b", "b.pdf")));
@@ -59,6 +61,8 @@ class GetExtractionResultUseCaseTest {
         assertThat(outcome.job().extractorUsed()).isEqualTo(ExtractorName.MARKER);
         assertThat(outcome.markdown()).contains("# Book");
         verify(read).read("/shared/b/document.md");
+        // transição RUNNING→DONE notifica o listener (auto-ingestão) uma vez
+        verify(completed).onExtractionDone("b");
     }
 
     @Test

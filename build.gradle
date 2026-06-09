@@ -2,7 +2,6 @@ plugins {
     id 'java'
     id 'org.springframework.boot' version '4.0.6'
     id 'io.spring.dependency-management' version '1.1.7'
-    id 'org.graalvm.buildtools.native' version '0.11.5'
 }
 
 group = 'santannaf.dev.books'
@@ -25,10 +24,21 @@ dependencies {
     // Use cases are registered via @Named (no manual @Configuration beans).
     implementation 'jakarta.inject:jakarta.inject-api:2.0.1'
 
+    // Persistence foundation (foundation-postgres-pgvector): Postgres + pgvector via Spring Data JDBC,
+    // schema versionado com Flyway (Spring Boot 4 exige flyway-database-postgresql + habilitação explícita).
+    implementation 'org.springframework.boot:spring-boot-starter-data-jdbc'
+    implementation 'org.flywaydb:flyway-core'
+    implementation 'org.flywaydb:flyway-database-postgresql'
+    runtimeOnly 'org.postgresql:postgresql'
+
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    // H2 não suporta pgvector → integração via Postgres real (Testcontainers).
+    testImplementation platform('org.testcontainers:testcontainers-bom:1.20.6')
+    testImplementation 'org.testcontainers:postgresql'
+    testImplementation 'org.testcontainers:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-tasks.named('test') {
+tasks.withType(Test).configureEach {
     useJUnitPlatform()
 }

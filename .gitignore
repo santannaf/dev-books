@@ -54,3 +54,28 @@ __pycache__/
 shared/markdown/**
 !shared/markdown/.gitkeep
 # Local ML model caches are not versioned (downloaded on the GPU host).
+
+# segredos locais (chaves de tradução) — nunca versionar
+.env
+
+### DevBooks app desktop (Electron, Proposal 02) ###
+# Dependências e artefatos do empacotador (regeneráveis via npm).
+desktop/node_modules/
+desktop/dist/
+# O ícone e o script de geração ficam versionados, apesar do `build/` global acima.
+!desktop/build/
+!desktop/build/**
+
+### DevBooks run state (PIDs/logs do upp_all.sh) ###
+.run/
+shared
+input
+openspec
+output
+specs
+scripts
+extraction-service
+desktop
+.logs
+.claude
+CLAUDE.md

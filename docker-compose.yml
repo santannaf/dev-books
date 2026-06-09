@@ -1,0 +1,24 @@
+# Postgres 16 + pgvector para o DevBooks RAG (foundation-postgres-pgvector).
+# Apenas credenciais de DESENVOLVIMENTO — nunca segredos de produção.
+# Subir:  docker compose up -d     Parar:  docker compose down
+name: dev-books
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: devbooks-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-devbooks}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devbooks}
+      POSTGRES_DB: ${POSTGRES_DB:-devbooks}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - devbooks_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-devbooks} -d ${POSTGRES_DB:-devbooks}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  devbooks_pgdata:

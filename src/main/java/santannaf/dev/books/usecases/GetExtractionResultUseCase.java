@@ -5,6 +5,7 @@ import santannaf.dev.books.entities.ExtractionJob;
 import santannaf.dev.books.entities.ExtractionStatus;
 import santannaf.dev.books.entities.ExtractorName;
 import santannaf.dev.books.exceptions.JobNotFoundException;
+import santannaf.dev.books.providers.ExtractionCompletedListener;
 import santannaf.dev.books.providers.FindExtractionJobProvider;
 import santannaf.dev.books.providers.GetExtractionStatusProvider;
 import santannaf.dev.books.providers.ReadMarkdownProvider;
@@ -21,16 +22,19 @@ public class GetExtractionResultUseCase {
     private final GetExtractionStatusProvider getExtractionStatusProvider;
     private final SaveExtractionJobProvider saveExtractionJobProvider;
     private final ReadMarkdownProvider readMarkdownProvider;
+    private final ExtractionCompletedListener extractionCompletedListener;
 
     public GetExtractionResultUseCase(
             FindExtractionJobProvider findExtractionJobProvider,
             GetExtractionStatusProvider getExtractionStatusProvider,
             SaveExtractionJobProvider saveExtractionJobProvider,
-            ReadMarkdownProvider readMarkdownProvider) {
+            ReadMarkdownProvider readMarkdownProvider,
+            ExtractionCompletedListener extractionCompletedListener) {
         this.findExtractionJobProvider = findExtractionJobProvider;
         this.getExtractionStatusProvider = getExtractionStatusProvider;
         this.saveExtractionJobProvider = saveExtractionJobProvider;
         this.readMarkdownProvider = readMarkdownProvider;
+        this.extractionCompletedListener = extractionCompletedListener;
     }
 
     public ExtractionOutcome execute(String jobId) {
@@ -45,6 +49,10 @@ public class GetExtractionResultUseCase {
                 ExtractionJob done = job.completed(
                         ExtractorName.fromWire(remote.extractorUsed()), remote.markdownPath());
                 saveExtractionJobProvider.save(done);
+                // Dispara reações de conclusão (ex.: auto-ingestão) só na transição RUNNING→DONE.
+                if (job.status() != ExtractionStatus.DONE) {
+                    extractionCompletedListener.onExtractionDone(done.book());
+                }
                 String markdown = readMarkdownProvider.read(remote.markdownPath());
                 yield new ExtractionOutcome(done, markdown);
             }

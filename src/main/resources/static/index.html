@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="dev-books — converse com o acervo técnico, com fontes rastreáveis." />
+    <title>dev-books — leitura conversada</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <noscript>
+      <div class="noscript-notice" role="alert">
+        Esta aplicação precisa de JavaScript para conversar com o acervo. Ative o
+        JavaScript no navegador e recarregue a página.
+      </div>
+    </noscript>
+
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand__glyph" aria-hidden="true">¶</span>
+          <span class="brand__name">dev-books</span>
+          <span class="brand__sub">leitura conversada</span>
+        </div>
+        <div class="topbar__actions">
+          <button
+            id="history-toggle"
+            type="button"
+            class="btn btn--ghost"
+            aria-haspopup="dialog"
+            aria-controls="history-overlay"
+          >
+            Conversas
+          </button>
+          <button id="new-chat" type="button" class="btn btn--ghost">Nova conversa</button>
+        </div>
+      </header>
+
+      <div id="banner" class="banner" role="alert" hidden></div>
+      <div id="load-notice" class="load-notice" role="status" hidden></div>
+
+      <main class="layout">
+        <section class="reading" aria-label="Conversa">
+          <div id="messages" class="messages" aria-live="off" aria-busy="false">
+            <div id="empty-state" class="empty-state">
+              <p class="empty-state__lead">Pergunte ao acervo.</p>
+              <p class="empty-state__hint">
+                As respostas vêm fundamentadas no que está nos livros, com fontes
+                marcadas como <span class="empty-state__chip">[1]</span> à margem.
+              </p>
+            </div>
+          </div>
+
+          <form id="composer" class="composer" autocomplete="off">
+            <label class="sr-only" for="question">Sua pergunta</label>
+            <div class="composer__field">
+              <textarea
+                id="question"
+                name="question"
+                class="composer__input"
+                rows="1"
+                placeholder="Escreva sua pergunta… (Enter envia, Shift+Enter quebra linha)"
+                aria-describedby="composer-warn"
+              ></textarea>
+              <div class="composer__buttons">
+                <button id="stop" type="button" class="btn btn--stop" hidden>Parar</button>
+                <button id="send" type="submit" class="btn btn--send">Enviar</button>
+              </div>
+            </div>
+            <p id="composer-warn" class="composer__warn" role="alert" hidden></p>
+          </form>
+        </section>
+
+        <aside id="citations-panel" class="rail" aria-label="Fontes">
+          <h2 class="rail__title">Fontes</h2>
+          <div id="citations-list" class="rail__list">
+            <p class="citations-empty">As fontes da resposta aparecem aqui.</p>
+          </div>
+        </aside>
+      </main>
+
+      <div
+        id="live-region"
+        class="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      ></div>
+    </div>
+
+    <!-- Drawer de conversas anteriores (servidor é a fonte de verdade): listar e reabrir. -->
+    <div id="history-overlay" class="history-overlay" hidden>
+      <aside
+        class="history-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Conversas anteriores"
+      >
+        <header class="history-drawer__head">
+          <h2 class="history-drawer__title">Conversas</h2>
+          <button id="history-close" type="button" class="btn btn--ghost" aria-label="Fechar conversas">
+            Fechar
+          </button>
+        </header>
+        <div id="history-list" class="history-list"></div>
+      </aside>
+    </div>
+
+    <script type="module" src="/js/app.js"></script>
+  </body>
+</html>

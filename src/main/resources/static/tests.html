@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>dev-books — testes do frontend</title>
+    <style>
+      body {
+        font-family: 'JetBrains Mono', ui-monospace, monospace;
+        background: #14110d;
+        color: #e7e1d3;
+        margin: 0;
+        padding: 24px;
+        line-height: 1.5;
+      }
+      h1 { font-size: 18px; }
+      #summary {
+        position: sticky;
+        top: 0;
+        background: #1b1813;
+        padding: 12px 16px;
+        border: 1px solid #3a342b;
+        border-radius: 8px;
+        margin-bottom: 16px;
+        font-size: 15px;
+      }
+      .group { margin: 18px 0 6px; color: #aaa392; font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; }
+      .case { padding: 3px 0; font-size: 13px; }
+      .pass { color: #46b6a6; }
+      .fail { color: #e7707f; font-weight: 700; }
+      .pass::before { content: 'PASS  '; }
+      .fail::before { content: 'FAIL  '; }
+      .ok { color: #46b6a6; }
+      .ko { color: #e7707f; }
+    </style>
+  </head>
+  <body>
+    <h1>dev-books — testes puros do frontend</h1>
+    <div id="summary">Executando…</div>
+    <div id="results"></div>
+
+    <script type="module">
+      import { renderMarkdown, sanitizeUrl } from '/js/markdown.js';
+      import { SseFrameParser } from '/js/sse.js';
+      import * as store from '/js/store.js';
+      import { linkifyMarkers, formatScore } from '/js/citations.js';
+
+      const results = document.getElementById('results');
+      let passed = 0;
+      let failed = 0;
+      let currentGroup = '';
+
+      function group(name) {
+        currentGroup = name;
+        const el = document.createElement('div');
+        el.className = 'group';
+        el.textContent = name;
+        results.append(el);
+      }
+
+      function assert(name, cond) {
+        const ok = Boolean(cond);
+        if (ok) passed++;
+        else failed++;
+        const el = document.createElement('div');
+        el.className = 'case ' + (ok ? 'pass' : 'fail');
+        el.textContent = name;
+        results.append(el);
+        const log = (ok ? 'PASS' : 'FAIL') + ' [' + currentGroup + '] ' + name;
+        if (ok) console.log(log);
+        else console.error(log);
+      }
+
+      // ============================================================ MARKDOWN XSS
+      group('markdown — XSS neutralization');
+
+      let h = renderMarkdown('<script>alert(1)</script>');
+      assert('<script> is escaped, not executed', h.includes('&lt;script&gt;') && !h.includes('<script>'));
+
+      h = renderMarkdown('<img src=x onerror=alert(1)>');
+      assert('inline event handler html escaped', h.includes('&lt;img') && !h.toLowerCase().includes('onerror=alert'));
+
+      h = renderMarkdown('[clique](javascript:alert(1))');
+      assert('javascript: link is dropped (no anchor)', !h.includes('<a '));
+
+      h = renderMarkdown('[clique](JAVASCRIPT:alert(1))');
+      assert('JAVASCRIPT: (uppercase) link dropped', !h.includes('<a '));
+
+      h = renderMarkdown('[clique](data:text/html,<script>x</script>)');
+      assert('data: link is dropped (no anchor)', !h.includes('<a '));
+
+      h = renderMarkdown('[clique](vbscript:msgbox)');
+      assert('vbscript: link is dropped', !h.includes('<a '));
+
+      h = renderMarkdown('[ok](https://example.com/a?x=1&y=2)');
+      assert('https link kept with rel=noopener noreferrer',
+        h.includes('<a href="https://example.com/a?x=1&amp;y=2"') && h.includes('rel="noopener noreferrer"'));
+
+      h = renderMarkdown('[ok](/docs/page)');
+      assert('relative link kept', h.includes('href="/docs/page"'));
+
+      h = renderMarkdown('[ok](//evil.example.com)');
+      assert('protocol-relative link dropped', !h.includes('<a '));
+
+      assert('sanitizeUrl rejects javascript:', sanitizeUrl('javascript:x') === null);
+      assert('sanitizeUrl rejects data:', sanitizeUrl('data:text/html,x') === null);
+      assert('sanitizeUrl keeps mailto:', sanitizeUrl('mailto:a@b.com') === 'mailto:a@b.com');
+      assert('sanitizeUrl keeps fragment', sanitizeUrl('#sec') === '#sec');
+
+      // ====================================================== MARKDOWN CODE/FENCE
+      group('markdown — code verbatim & fences');
+
+      h = renderMarkdown('```js\nif (x<1) { a && b; }\n```');
+      assert('fenced code with x<1 preserved verbatim & escaped',
+        h.includes('x&lt;1') && h.includes('a &amp;&amp; b') && h.includes('<pre') && h.includes('</code></pre>'));
+
+      h = renderMarkdown('```js\n**not bold** _not italic_\n```');
+      assert('fenced code is not formatted (no <strong>/<em> inside)',
+        !h.includes('<strong>') && !h.includes('<em>') && h.includes('**not bold**'));
+
+      h = renderMarkdown('use `x<1 && y>2` aqui');
+      assert('inline code escaped & not formatted', h.includes('<code>x&lt;1 &amp;&amp; y&gt;2</code>'));
+
+      h = renderMarkdown('```html\n<script>alert(1)</script>\n```');
+      assert('html inside fence is escaped, not executed',
+        h.includes('&lt;script&gt;') && !h.includes('<script>'));
+
+      // ============================================= MARKDOWN UNCLOSED FENCE STREAM
+      group('markdown — unclosed fence during stream');
+
+      h = renderMarkdown('Aqui vai:\n```python\nprint("oi")', { streaming: true });
+      assert('dangling fence renders as open <pre data-streaming>',
+        h.includes('data-streaming') && h.includes('print(&quot;oi&quot;)') && h.includes('</code></pre>'));
+
+      // simulate accumulated-prefix loop, then completion
+      let partials = ['```py\n', '```py\nx', '```py\nx=1', '```py\nx=1\n```'];
+      let allValid = true;
+      for (const p of partials) {
+        const streaming = !p.endsWith('```\n') && !/\n```$/.test(p);
+        const out = renderMarkdown(p, { streaming });
+        if (!out.includes('<pre') || !out.includes('</pre>')) allValid = false;
+      }
+      assert('every accumulated prefix renders a valid <pre>…</pre>', allValid);
+
+      const complete = renderMarkdown('```py\nx=1\n```', { streaming: false });
+      assert('closing fence completes without data-streaming', complete.includes('<pre>') && !complete.includes('data-streaming'));
+
+      // ============================================ MARKDOWN BLOCK FORMATTING
+      group('markdown — block & inline rules');
+      assert('bold', renderMarkdown('**b**').includes('<strong>b</strong>'));
+      assert('italic *', renderMarkdown('um *it* aqui').includes('<em>it</em>'));
+      assert('italic _', renderMarkdown('um _it_ aqui').includes('<em>it</em>'));
+      assert('headings 1..3', (() => { const x = renderMarkdown('# A\n## B\n### C'); return x.includes('<h1>A</h1>') && x.includes('<h2>B</h2>') && x.includes('<h3>C</h3>'); })());
+      assert('unordered list', renderMarkdown('- a\n- b').includes('<ul><li>a</li><li>b</li></ul>'));
+      assert('ordered list', renderMarkdown('1. a\n2. b').includes('<ol><li>a</li><li>b</li></ol>'));
+      assert('blockquote', renderMarkdown('> citação').includes('<blockquote>citação</blockquote>'));
+      assert('paragraphs split on blank line', (renderMarkdown('p1\n\np2').match(/<p>/g) || []).length === 2);
+      assert('soft break -> <br>', renderMarkdown('l1\nl2').includes('l1<br>l2'));
+
+      // =============================================== MARKDOWN GFM TABLES
+      group('markdown — GFM pipe tables');
+      {
+        const t = renderMarkdown('| A | B |\n|---|---|\n| 1 | 2 |');
+        assert('emits <table> with thead/tbody', t.includes('<table>') && t.includes('<thead>') && t.includes('<tbody>'));
+        assert('header cells -> <th>', t.includes('<th>A</th>') && t.includes('<th>B</th>'));
+        assert('body cells -> <td>', t.includes('<td>1</td>') && t.includes('<td>2</td>'));
+        const al = renderMarkdown('| L | R |\n| :-- | --: |\n| a | b |');
+        assert('alignment right via "--:"', al.includes('<th style="text-align:right">R</th>'));
+        assert('alignment left via ":--"', al.includes('style="text-align:left"'));
+        const inl = renderMarkdown('| Camada | Dep |\n|---|---|\n| `entities/` | **nada** |');
+        assert('inline code in cell', inl.includes('<td><code>entities/</code></td>'));
+        assert('inline bold in cell', inl.includes('<strong>nada</strong>'));
+        assert('no table without delimiter row', !renderMarkdown('a | b sem delimitador').includes('<table>'));
+        const ragged = renderMarkdown('| A | B |\n|---|---|\n| só-uma |');
+        assert('ragged row padded to column count', (ragged.match(/<td/g) || []).length === 2);
+      }
+
+      // ==================================================== SSE FRAME PARSER
+      group('sse — frame reassembly');
+
+      let parser = new SseFrameParser();
+      let frames = [...parser.push('data: hel'), ...parser.push('lo\n\n')];
+      assert('frame split across chunks ("data: hel"+"lo\\n\\n") -> one event "hello"',
+        frames.length === 1 && frames[0].data === 'hello');
+
+      parser = new SseFrameParser();
+      frames = parser.push('event: token\ndata: {"text":"a"}\n\nevent: token\ndata: {"text":"b"}\n\n');
+      assert('multiple frames in one chunk', frames.length === 2 && frames[1].data === '{"text":"b"}');
+
+      parser = new SseFrameParser();
+      frames = parser.push(': ping\n\nevent: token\ndata: {"text":"x"}\n\n');
+      assert('heartbeat comment (":") ignored', frames.length === 1 && frames[0].event === 'token');
+
+      parser = new SseFrameParser();
+      frames = parser.push('event: done\ndata: {"conversationId":"id-1",\ndata: "insufficientContext":false}\n\n');
+      assert('multiline data: lines joined with newline',
+        frames.length === 1 && frames[0].data.includes('\n') && frames[0].data.includes('id-1'));
+
+      parser = new SseFrameParser();
+      frames = [...parser.push('event: tok'), ...parser.push('en\ndata: {"text":"split-name"}\n\n')];
+      assert('event name split across chunks reassembles', frames.length === 1 && frames[0].event === 'token');
+
+      // ============================================ SSE UTF-8 MULTIBYTE SPLIT
+      group('sse — UTF-8 multibyte split (PT-BR "configuração")');
+
+      // "configuração" — encode the SSE bytes, cut between the bytes of "çã".
+      const payload = 'data: {"text":"configuração"}\n\n';
+      const bytes = new TextEncoder().encode(payload);
+      // find a split index that lands in the middle of a multibyte char
+      const cut = payload.indexOf('configuração') + 'configura'.length + 1; // mid "çã"
+      const byteCut = new TextEncoder().encode(payload.slice(0, cut + 1)).length - 1;
+      const part1 = bytes.slice(0, byteCut);
+      const part2 = bytes.slice(byteCut);
+      const dec = new TextDecoder('utf-8', { stream: true });
+      const p = new SseFrameParser();
+      let utf8frames = [];
+      utf8frames = utf8frames.concat(p.push(dec.decode(part1, { stream: true })));
+      utf8frames = utf8frames.concat(p.push(dec.decode(part2, { stream: true })));
+      utf8frames = utf8frames.concat(p.push(dec.decode()));
+      const reassembled = utf8frames.length === 1 ? JSON.parse(utf8frames[0].data).text : '';
+      assert('multibyte char split across chunks reassembles (no mojibake)', reassembled === 'configuração');
+
+      // ==================================================== LINKIFIER
+      group('citations — linkifier upgrades only payload markers');
+
+      function renderInto(htmlStr, markers) {
+        const root = document.createElement('div');
+        root.innerHTML = htmlStr;
+        linkifyMarkers(root, new Set(markers));
+        return root;
+      }
+
+      let root = renderInto('Veja [1] e também [9].', [1]);
+      assert('[1] becomes a <button> when in payload',
+        root.querySelector('button[data-marker="1"]') !== null);
+      assert('button has aria-label "Fonte 1"',
+        root.querySelector('button[data-marker="1"]').getAttribute('aria-label') === 'Fonte 1');
+      assert('[9] stays inert text when not in payload',
+        root.querySelector('button[data-marker="9"]') === null && root.textContent.includes('[9]'));
+
+      root = renderInto('texto <pre><code>arr[1] = x</code></pre> e [1] fora', [1]);
+      assert('marker inside <pre>/<code> is NOT linkified',
+        root.querySelector('pre button') === null && root.querySelector('code button') === null);
+      assert('marker outside code IS linkified', root.querySelector('button[data-marker="1"]') !== null);
+
+      assert('formatScore uses decimal comma', formatScore(0.87) === '0,87');
+      assert('formatScore handles null', formatScore(null) === '');
+
+      // ==================================================== STORE (server-backed)
+      group('store — server-backed API client');
+
+      const cid = store.newConversationId();
+      assert('newConversationId returns a non-empty string', typeof cid === 'string' && cid.length > 0);
+
+      // ponteiro durável da conversa ativa (localStorage)
+      store.setActiveId('conv-active-1');
+      assert('active id round-trips via localStorage', store.getActiveId() === 'conv-active-1');
+      store.clearActiveId();
+      assert('clearActiveId removes the active id', store.getActiveId() === null);
+
+      // mock de fetch p/ exercitar o cliente da API sem servidor real
+      const realFetch = window.fetch;
+      let lastUrl = '';
+      function mockFetch(handler) {
+        window.fetch = (url, opts) => {
+          lastUrl = String(url);
+          return Promise.resolve(handler(String(url), opts));
+        };
+      }
+      function jsonResponse(obj, status = 200) {
+        return { ok: status >= 200 && status < 300, status, json: () => Promise.resolve(obj) };
+      }
+
+      try {
+        // listConversations: página + nextCursor
+        mockFetch(() => jsonResponse({
+          conversations: [{ conversationId: 'a', title: 'Olá', updatedAt: '2026-06-08T12:00:00Z' }],
+          nextCursor: 'CURSOR-2',
+        }));
+        const page = await store.listConversations({ limit: 20 });
+        assert('listConversations returns conversations + nextCursor',
+          page.conversations.length === 1 && page.conversations[0].title === 'Olá' && page.nextCursor === 'CURSOR-2');
+        assert('listConversations sends limit in the query', lastUrl.includes('limit=20'));
+
+        // cursor + limit repassados na query (keyset, sem offset)
+        mockFetch(() => jsonResponse({ conversations: [], nextCursor: null }));
+        await store.listConversations({ cursor: 'CURSOR-2', limit: 5 });
+        assert('listConversations forwards cursor + limit',
+          lastUrl.includes('cursor=CURSOR-2') && lastUrl.includes('limit=5'));
+
+        // getConversation: mapeia mensagens (role/content/citations/insufficient/ts)
+        mockFetch(() => jsonResponse({
+          conversationId: 'a', title: 'Olá',
+          messages: [
+            { id: 'm1', role: 'user', content: 'pergunta', citations: [], insufficientContext: false, createdAt: '2026-06-08T12:00:00Z' },
+            { id: 'm2', role: 'assistant', content: 'resposta [1]', citations: [{ marker: 1, book: 'X', page: 2, score: 0.5 }], insufficientContext: true, createdAt: '2026-06-08T12:00:01Z' },
+          ],
+        }));
+        const conv = await store.getConversation('a');
+        assert('getConversation maps role/content',
+          conv && conv.messages.length === 2 && conv.messages[0].role === 'user' && conv.messages[1].content === 'resposta [1]');
+        assert('getConversation maps citations + insufficient flag',
+          conv.messages[1].citations[0].book === 'X' && conv.messages[1].insufficient === true);
+        assert('getConversation converts createdAt → numeric ts',
+          typeof conv.messages[0].ts === 'number' && conv.messages[0].ts > 0);
+
+        // 404 → null (conversa nova, ainda sem turnos gravados)
+        mockFetch(() => jsonResponse({ error: 'not found' }, 404));
+        const missing = await store.getConversation('nope');
+        assert('getConversation returns null on 404', missing === null);
+
+        // erro de rede → rejeita (a UI trata com aviso neutro, sem quebrar)
+        window.fetch = () => Promise.reject(new Error('network down'));
+        let getRejected = false;
+        try { await store.getConversation('a'); } catch { getRejected = true; }
+        assert('getConversation rejects on network error', getRejected === true);
+
+        let listRejected = false;
+        try { await store.listConversations(); } catch { listRejected = true; }
+        assert('listConversations rejects on network error', listRejected === true);
+      } finally {
+        window.fetch = realFetch;
+      }
+
+      // ==================================================== SUMMARY
+      const summary = document.getElementById('summary');
+      const total = passed + failed;
+      summary.innerHTML =
+        '<span class="' + (failed === 0 ? 'ok' : 'ko') + '">' +
+        passed + '/' + total + ' testes passaram' +
+        (failed ? ' — ' + failed + ' FALHARAM' : ' — tudo verde') +
+        '</span>';
+      console.log('TOTAL: ' + passed + '/' + total + (failed ? ' (' + failed + ' failed)' : ' all green'));
+    </script>
+  </body>
+</html>
