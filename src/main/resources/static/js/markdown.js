@@ -1,15 +1,19 @@
-// markdown.js — safe, library-free Markdown subset.
+// markdown.js — safe, library-free Markdown subset (+ KaTeX math).
 //
 // Security model (D6): XSS impossible by construction.
 //   1. Extract fenced (```) and inline (`code`) spans to opaque placeholders
 //      BEFORE any escaping or formatting, so their bytes never feed the formatter.
+//   1b. Extract math ($$…$$, \[…\], \(…\), $…$) the same way; the TeX is rendered
+//      by KaTeX (renderToString escapes everything; trust:false keeps \href etc.
+//      disabled) or, without KaTeX, falls back to the escaped literal text.
 //   2. escapeHtml() the entire remaining string FIRST.
 //   3. Apply an ALLOWLISTED set of inline/block rules on the already-escaped text.
 //   4. Validate [text](url) links to http(s)/mailto/relative only; rel="noopener noreferrer".
-//   5. Restore code placeholders verbatim (always escaped).
+//   5. Restore code/math placeholders verbatim (always escaped/KaTeX-generated).
 //
 // During streaming a dangling unclosed fence is auto-closed so partial markdown
-// renders as a valid <pre data-streaming>. Markers like [n] are left literal here;
+// renders as a valid <pre data-streaming>; unclosed math stays literal until its
+// closing delimiter arrives. Markers like [n] are left literal here;
 // linkification happens in citations.js after the final render.
 
 import { escapeHtml } from './dom.js';
@@ -21,10 +25,18 @@ import { escapeHtml } from './dom.js';
 const PH_OPEN = String.fromCharCode(0xe000);
 const PH_CLOSE = String.fromCharCode(0xe001);
 const placeholderRe = new RegExp(PH_OPEN + '(\\d+)' + PH_CLOSE, 'g');
-const soloPlaceholderRe = new RegExp('^' + PH_OPEN + '\\d+' + PH_CLOSE + '$');
+const soloPlaceholderRe = new RegExp('^' + PH_OPEN + '(\\d+)' + PH_CLOSE + '$');
 
 function makePlaceholder(index) {
   return `${PH_OPEN}${index}${PH_CLOSE}`;
+}
+
+// A line holding nothing but a BLOCK-LEVEL placeholder (fenced code, display math)
+// bypasses paragraph flow. Inline snippets (inline code/math) alone on a line stay
+// inside the surrounding paragraph instead of splitting it into separate <p>s.
+function isSoloBlockPlaceholder(line, blockIdx) {
+  const m = soloPlaceholderRe.exec(line.trim());
+  return m != null && blockIdx.has(Number(m[1]));
 }
 
 /**
@@ -115,13 +127,14 @@ function cellAlign(spec) {
 }
 
 /**
- * Block-level renderer over escaped lines (code already placeheld).
+ * Block-level renderer over escaped lines (code/math already placeheld).
  * Supports: #..### headings, - / * / 1. lists, > blockquote, GFM pipe tables,
  * paragraphs, <br>.
  * @param {string} escaped
+ * @param {Set<number>} blockIdx indices of block-level placeholders
  * @returns {string}
  */
-function renderBlocks(escaped) {
+function renderBlocks(escaped, blockIdx) {
   const lines = escaped.split('\n');
   const html = [];
   const para = [];
@@ -136,8 +149,8 @@ function renderBlocks(escaped) {
   while (i < lines.length) {
     const line = lines[i];
 
-    // A line that is solely a fenced-code placeholder: emit standalone.
-    if (soloPlaceholderRe.test(line.trim())) {
+    // A line that is solely a block-level placeholder: emit standalone.
+    if (isSoloBlockPlaceholder(line, blockIdx)) {
       flushParagraph();
       html.push(line.trim());
       i++;
@@ -164,7 +177,7 @@ function renderBlocks(escaped) {
         i < lines.length &&
         lines[i].trim() !== '' &&
         lines[i].includes('|') &&
-        !soloPlaceholderRe.test(lines[i].trim())
+        !isSoloBlockPlaceholder(lines[i], blockIdx)
       ) {
         bodyRows.push(splitTableRow(lines[i]));
         i++;
@@ -249,9 +262,10 @@ function renderBlocks(escaped) {
  *
  * @param {string} text raw, untrusted markdown
  * @param {boolean} streaming if true, auto-close a dangling open fence
+ * @param {Set<number>} blockIdx receives the indices of block-level snippets
  * @returns {{ text: string, codes: string[] }}
  */
-function extractCode(text, streaming) {
+function extractCode(text, streaming, blockIdx) {
   const codes = [];
   let work = text;
 
@@ -259,6 +273,7 @@ function extractCode(text, streaming) {
   work = work.replace(/```([^\n`]*)\n([\s\S]*?)```/g, (_whole, lang, body) => {
     const idx = codes.length;
     codes.push(fencedHtml(lang, body, false));
+    blockIdx.add(idx);
     return makePlaceholder(idx);
   });
 
@@ -270,6 +285,7 @@ function extractCode(text, streaming) {
       const before = work.slice(0, dangling.index);
       const idx = codes.length;
       codes.push(fencedHtml(dangling[1], dangling[2], streaming));
+      blockIdx.add(idx);
       work = before + makePlaceholder(idx);
     }
   }
@@ -283,6 +299,146 @@ function extractCode(text, streaming) {
   });
 
   return { text: work, codes };
+}
+
+// Rendered-math cache: during streaming every typewriter frame re-renders the whole
+// answer, so each completed formula would hit KaTeX once per frame. Keyed by
+// mode+TeX; flushed wholesale at a size far above any single answer's formula count.
+const mathCache = new Map();
+const MATH_CACHE_MAX = 800;
+
+/**
+ * Render one TeX expression to safe HTML via KaTeX. Untrusted input is fine:
+ * renderToString escapes all text and trust defaults to false (no \href/\html*).
+ * Without KaTeX (or on an internal error) fall back to the escaped literal text,
+ * which is exactly what the chat displayed before math support existed.
+ * @param {string} tex raw TeX body (without delimiters)
+ * @param {boolean} displayMode block ($$…$$ / bracket form) vs inline
+ * @returns {string} safe HTML
+ */
+function mathHtml(tex, displayMode) {
+  const katex = typeof window !== 'undefined' && window.katex ? window.katex : null;
+  if (!katex) return escapeHtml(displayMode ? `$$${tex}$$` : `$${tex}$`);
+
+  const key = (displayMode ? 'D' : 'I') + tex;
+  const cached = mathCache.get(key);
+  if (cached !== undefined) return cached;
+
+  let html;
+  try {
+    html = katex.renderToString(tex, {
+      displayMode,
+      throwOnError: false, // bad TeX renders in red instead of breaking the answer
+      strict: 'ignore',
+    });
+  } catch {
+    html = escapeHtml(displayMode ? `$$${tex}$$` : `$${tex}$`);
+  }
+  if (mathCache.size >= MATH_CACHE_MAX) mathCache.clear();
+  mathCache.set(key, html);
+  return html;
+}
+
+// Math delimiter patterns, built via RegExp so the source carries no literal PUA
+// characters (same convention as the placeholders themselves). Every body excludes
+// the U+E000/U+E001 placeholder delimiters so a match can never swallow an
+// extracted code span, and every body is length-bounded so an UNCLOSED opener
+// fails fast instead of rescanning to end-of-string on each typewriter frame
+// (worst case drops from O(N²) per render to O(N·K)).
+//
+// $$…$$: body forbids bare `$` (invalid inside TeX math anyway; `\$` stays
+//   allowed), which also keeps a half-streamed `$$E=mc^2$` literal until closed.
+// \[…\]: body may span lines (blank-line/blockquote handling in extractDisplay).
+// \(…\): inline, single line; whitespace-edge guard applied in the callback.
+// $…$: inline, single line, pandoc-style currency guards built into the pattern so
+//   a failed candidate consumes nothing ("tem $ 5 de taxa e $x$" still renders $x$):
+//   opener not preceded by letter/digit ("R$5 e R$ 10" stays prose) nor by `$`
+//   (half-closed display math stays literal; the cost is the no-separator adjacency
+//   "$a$$b$", unseen in real output); body can't start or end with whitespace; the
+//   closing `$` can't be followed by a digit.
+const NPH = PH_OPEN + PH_CLOSE;
+const DISPLAY_DOLLAR_RE = new RegExp(String.raw`\$\$((?:\\\$|[^$${NPH}]){1,2000}?)\$\$`, 'g');
+const DISPLAY_BRACKET_RE = new RegExp(String.raw`\\\[([^${NPH}]{1,2000}?)\\\]`, 'g');
+const INLINE_PAREN_RE = new RegExp(String.raw`\\\(([^\n${NPH}]{1,500}?)\\\)`, 'g');
+const INLINE_DOLLAR_RE = new RegExp(
+  String.raw`(?<![\p{L}\p{N}$])\$([^$\n\s${NPH}](?:[^$\n${NPH}]{0,498}[^$\n\s${NPH}])?)\$(?!\d)`,
+  'gu',
+);
+
+/**
+ * Extract display math with a manual scan so a REJECTED candidate only consumes
+ * its opening delimiter — a stray `$$` mid-prose must not eat the opener of a real
+ * formula further down. Bodies spanning a blank line are rejected: display math
+ * never contains paragraph breaks, but a stray delimiter pair around prose does.
+ * When a multi-line body starts on a blockquote line, the `> ` prefixes of its
+ * continuation lines are stripped before rendering.
+ * @param {string} work placeheld, still-unescaped text
+ * @param {RegExp} re DISPLAY_DOLLAR_RE or DISPLAY_BRACKET_RE (2-char openers)
+ * @param {string[]} snippets shared restore list
+ * @param {Set<number>} blockIdx receives the new placeholder indices
+ * @returns {string}
+ */
+function extractDisplay(work, re, snippets, blockIdx) {
+  re.lastIndex = 0;
+  let out = '';
+  let pos = 0;
+  let m;
+  while ((m = re.exec(work))) {
+    let tex = m[1];
+    if (/\n[ \t]*\n/.test(tex)) {
+      out += work.slice(pos, m.index + 2); // keep the stray opener literal…
+      pos = m.index + 2; // …and rescan right after it
+      re.lastIndex = pos;
+      continue;
+    }
+    if (tex.includes('\n')) {
+      const lineStart = work.lastIndexOf('\n', m.index) + 1;
+      if (/^[ \t]*>/.test(work.slice(lineStart, m.index))) {
+        tex = tex.replace(/^[ \t]*>[ \t]?/gm, '');
+      }
+    }
+    const idx = snippets.length;
+    snippets.push(mathHtml(tex, true));
+    blockIdx.add(idx);
+    out += work.slice(pos, m.index) + makePlaceholder(idx);
+    pos = m.index + m[0].length;
+    re.lastIndex = pos;
+  }
+  return out + work.slice(pos);
+}
+
+/**
+ * Extract math spans into placeholders (appending to the shared snippet list).
+ * Runs AFTER extractCode — `$` inside code is already gone — and BEFORE escaping,
+ * so `_`/`*`/`\` inside formulas never reach the markdown inline rules (this is
+ * what used to mangle subscripts like $I_0$ into italics). Display math indices
+ * go into blockIdx (rendered standalone); inline math stays in paragraph flow.
+ * Unclosed delimiters don't match and remain literal text (streaming-friendly).
+ *
+ * @param {string} text placeheld, still-unescaped text
+ * @param {string[]} snippets shared restore list from extractCode
+ * @param {Set<number>} blockIdx receives display-math placeholder indices
+ * @returns {string} text with math replaced by placeholders
+ */
+function extractMath(text, snippets, blockIdx) {
+  const stashInline = (tex) => {
+    const idx = snippets.length;
+    snippets.push(mathHtml(tex, false));
+    return makePlaceholder(idx);
+  };
+
+  let work = text;
+  work = extractDisplay(work, DISPLAY_DOLLAR_RE, snippets, blockIdx);
+  work = extractDisplay(work, DISPLAY_BRACKET_RE, snippets, blockIdx);
+  // Prose mentioning the delimiters themselves ("use \( para abrir…") is filtered
+  // by the whitespace-edge guard. Rejection here consumes the span, but a closing
+  // paren-delimiter can never OPEN the next formula, so nothing downstream is lost.
+  work = work.replace(INLINE_PAREN_RE, (whole, tex) => {
+    if (/^\s/.test(tex) || /\s$/.test(tex)) return whole;
+    return stashInline(tex);
+  });
+  work = work.replace(INLINE_DOLLAR_RE, (_w, tex) => stashInline(tex));
+  return work;
 }
 
 function fencedHtml(lang, body, streaming) {
@@ -304,16 +460,23 @@ export function renderMarkdown(text, opts = {}) {
   const streaming = Boolean(opts.streaming);
   const input = String(text ?? '');
 
+  // Block-level placeholder indices (fenced code, display math): these render
+  // standalone in renderBlocks; everything else stays inside paragraph flow.
+  const blockIdx = new Set();
+
   // Step 1: pull code out to placeholders (verbatim, already escaped inside).
-  const { text: placeheld, codes } = extractCode(input, streaming);
+  const { text: placeheld, codes } = extractCode(input, streaming, blockIdx);
+
+  // Step 1b: pull math out the same way (KaTeX-rendered HTML, shares `codes`).
+  const withMath = extractMath(placeheld, codes, blockIdx);
 
   // Step 2: escape EVERYTHING else first. Placeholders use PUA and survive.
-  const escaped = escapeHtml(placeheld);
+  const escaped = escapeHtml(withMath);
 
   // Step 3+4: allowlisted block + inline rules (links scheme-validated).
-  let html = renderBlocks(escaped);
+  let html = renderBlocks(escaped, blockIdx);
 
-  // Step 5: restore code placeholders verbatim.
+  // Step 5: restore code/math placeholders verbatim.
   html = html.replace(placeholderRe, (_m, n) => codes[Number(n)] ?? '');
 
   return html;

@@ -4,7 +4,8 @@
 // book, page ("sem página" when null), relevance in PT-BR with a decimal comma.
 // Linkify: AFTER the final markdown render, [n] markers that exist in the payload
 // become focusable <button>s ("Fonte n"); unknown markers stay inert; never inside
-// <pre>/<code>. Clicking a chip focuses+highlights its card and vice-versa.
+// <pre>/<code> nor KaTeX output. Clicking a chip focuses+highlights its card and
+// vice-versa.
 
 import { el, clear } from './dom.js';
 
@@ -79,11 +80,16 @@ export function linkifyMarkers(root, markerSet) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       if (!node.nodeValue || !/\[\d+\]/.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
-      // Skip anything inside code / preformatted regions.
+      // Skip anything inside code / preformatted regions, and inside KaTeX output
+      // (math like "[0,1]" or its MathML/TeX annotation must never become a chip).
+      // 'katex-error' is the hard-ParseError wrapper, which has NO .katex ancestor.
       let p = node.parentElement;
       while (p && p !== root) {
         const tag = p.tagName;
         if (tag === 'PRE' || tag === 'CODE' || tag === 'A') return NodeFilter.FILTER_REJECT;
+        if (p.classList.contains('katex') || p.classList.contains('katex-error')) {
+          return NodeFilter.FILTER_REJECT;
+        }
         p = p.parentElement;
       }
       return NodeFilter.FILTER_ACCEPT;

@@ -46,7 +46,9 @@ public class AnswerQuestionUseCase {
             "Você é um assistente que responde perguntas sobre livros técnicos APENAS com base nos "
                     + "trechos numerados fornecidos. Cite as fontes que usar com os marcadores [n] "
                     + "(ex.: [1], [2]). Se os trechos não contiverem a resposta, diga honestamente que "
-                    + "não sabe — nunca invente. Responda em português do Brasil.";
+                    + "não sabe — nunca invente. Responda em português do Brasil. "
+                    + "Escreva toda notação matemática em LaTeX (a interface renderiza): $...$ para "
+                    + "expressões na linha e $$...$$ para equações em destaque — nunca em texto puro.";
 
     private final RetrieveContextProvider retrieveContextProvider;
     private final ChatCompletionProvider chatCompletionProvider;

@@ -386,10 +386,10 @@ function createAssistantMessage() {
   });
   // Copia só o TEXTO da resposta como aparece (renderizado, sem marcações de markdown
   // como ** e crases), estilo ChatGPT. innerText preserva quebras de parágrafo e o texto
-  // dos blocos de código; lido no clique, sempre reflete a resposta final.
+  // dos blocos de código; lido no clique, sempre reflete a resposta final. Fórmulas
+  // saem como TeX fonte ($…$/$$…$$) via answerText.
   copyBtn.addEventListener('click', () => {
-    const text = (body.innerText || body.textContent || '').trim();
-    copyAnswer(copyBtn, text);
+    copyAnswer(copyBtn, answerText(body));
   });
   const wrapper = el('article', { class: 'message message--assistant is-streaming' }, [
     el('header', { class: 'message__head' }, [
@@ -446,7 +446,7 @@ function finalizeAssistant(assistant, raw, citations, { insufficient, truncated,
 
   // Announce the final answer ONCE (not per token). No restore do histórico (silent), não anuncia
   // cada resposta antiga nem re-grava nada (o servidor já é a fonte de verdade).
-  if (!silent) announce(plainText(assistant.body));
+  if (!silent) announce(answerText(assistant.body));
 }
 
 function setMessageNote(assistant, text, kind) {
@@ -466,8 +466,31 @@ function removeCaret(wrapper) {
   if (caret) caret.remove();
 }
 
-function plainText(node) {
-  return (node.textContent || '').trim();
+// Texto legível da resposta (copiar / aria-live). innerText preserva quebras de
+// parágrafo, mas o KaTeX embute um ramo MathML clip-hidden (não display:none) e a
+// anotação TeX — innerText/textContent leriam cada fórmula 2-3x. Durante a leitura,
+// cada fórmula vira seu TeX fonte ($…$/$$…$$); a troca é síncrona e revertida no
+// mesmo task, antes de qualquer paint.
+function answerText(body) {
+  const maths = [...body.querySelectorAll('.katex-display, .katex')].filter(
+    (m) => !(m.parentElement && m.parentElement.closest('.katex-display, .katex')),
+  );
+  const swaps = [];
+  for (const m of maths) {
+    const ann = m.querySelector('annotation[encoding="application/x-tex"]');
+    if (!ann) continue; // ex.: katex-error — o texto visível já é o TeX, uma vez só
+    const tex = ann.textContent;
+    const stub = document.createTextNode(
+      m.classList.contains('katex-display') ? `$$${tex}$$` : `$${tex}$`,
+    );
+    m.replaceWith(stub);
+    swaps.push([stub, m]);
+  }
+  try {
+    return (body.innerText || body.textContent || '').trim();
+  } finally {
+    for (const [stub, m] of swaps) stub.replaceWith(m);
+  }
 }
 
 // ---- scroll -------------------------------------------------------------------

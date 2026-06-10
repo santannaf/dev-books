@@ -45,7 +45,8 @@ public class SummarizeBookUseCase {
             "Você resume capítulos de livros técnicos de forma fiel e objetiva, em português do Brasil. "
                     + "Resuma APENAS com base no conteúdo fornecido — nunca invente fatos, números ou "
                     + "conclusões que não estejam no texto. Produza um resumo conciso (1 a 3 parágrafos) "
-                    + "com as ideias principais, conceitos e conclusões do capítulo.";
+                    + "com as ideias principais, conceitos e conclusões do capítulo. Quando houver "
+                    + "matemática, escreva-a em LaTeX: $...$ na linha e $$...$$ em destaque.";
 
     private static final String FOLD_SYSTEM =
             "Você sintetiza resumos parciais de um MESMO capítulo num único resumo coeso e fiel, em "
@@ -55,7 +56,8 @@ public class SummarizeBookUseCase {
             "Você produz uma visão geral coesa de um livro técnico a partir dos resumos dos seus "
                     + "capítulos, em português do Brasil. Baseie-se APENAS nos resumos fornecidos — não "
                     + "invente. Descreva o tema central, como os capítulos se conectam e o que o leitor "
-                    + "aprende ao longo do livro.";
+                    + "aprende ao longo do livro. Quando houver matemática, escreva-a em LaTeX: "
+                    + "$...$ na linha e $$...$$ em destaque.";
 
     private final FindDocumentProvider findDocumentProvider;
     private final ChatCompletionProvider chatCompletionProvider;
