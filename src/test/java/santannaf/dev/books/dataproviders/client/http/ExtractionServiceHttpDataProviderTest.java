@@ -15,12 +15,13 @@ import santannaf.dev.books.providers.RemoteStatus;
 
 class ExtractionServiceHttpDataProviderTest {
 
+    private final RestClient.Builder builder = RestClient.builder().baseUrl("http://svc");
+    private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    private final ExtractionServiceHttpDataProvider provider =
+            new ExtractionServiceHttpDataProvider(builder.build());
+
     @Test
     void triggerPostsAndParsesResponse() {
-        RestClient.Builder builder = RestClient.builder().baseUrl("http://svc");
-        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-        ExtractionServiceHttpDataProvider provider = new ExtractionServiceHttpDataProvider(builder.build());
-
         server.expect(requestTo("http://svc/extractions"))
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withSuccess(
@@ -37,10 +38,6 @@ class ExtractionServiceHttpDataProviderTest {
 
     @Test
     void getStatusParsesResponse() {
-        RestClient.Builder builder = RestClient.builder().baseUrl("http://svc");
-        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-        ExtractionServiceHttpDataProvider provider = new ExtractionServiceHttpDataProvider(builder.build());
-
         server.expect(requestTo("http://svc/extractions/j1"))
                 .andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess(

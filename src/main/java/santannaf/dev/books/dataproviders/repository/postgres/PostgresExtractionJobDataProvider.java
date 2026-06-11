@@ -10,7 +10,6 @@ import santannaf.dev.books.providers.SaveExtractionJobProvider;
 
 /**
  * Persiste o extraction job no Postgres (Spring Data JDBC), implementando as portas existentes.
- *
  * {@code save} é um upsert por {@code job_id}: salvar o mesmo job (RUNNING → DONE/FAILED) atualiza a
  * mesma linha em vez de duplicar. A tradução entidade ↔ record vive só aqui (infraestrutura).
  */

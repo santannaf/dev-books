@@ -30,24 +30,27 @@ class MultiIntentRetrievalUseCaseTest {
 
     private MultiIntentRetrievalUseCase useCase(boolean enabled) {
         SearchProperties props =
-                new SearchProperties(50, 50, 60, 20, true, "gpt-4o-mini", 10, 50, enabled, 3, 0.6);
+                new SearchProperties(50, 50, 60, 20, true, "gpt-4o-mini", enabled, 3, 0.6);
         return new MultiIntentRetrievalUseCase(hybrid, decomposition, embedding, props);
+    }
+
+    /** Caminho single-query: "q" devolve um único candidato e o resultado o ecoa de volta. */
+    private void assertSingleQueryEcho(boolean multiQueryEnabled) {
+        SearchCandidate c = candidate("spring");
+        when(hybrid.search(eq("q"), anyInt(), any())).thenReturn(List.of(c));
+        assertThat(useCase(multiQueryEnabled).search("q", 5, SearchFilters.none())).containsExactly(c);
     }
 
     @Test
     void disabledDelegatesToSingleQuery() {
-        SearchCandidate c = candidate("spring");
-        when(hybrid.search(eq("q"), anyInt(), any())).thenReturn(List.of(c));
-        assertThat(useCase(false).search("q", 5, SearchFilters.none())).containsExactly(c);
+        assertSingleQueryEcho(false);
         verify(decomposition, never()).decompose(any(), anyInt());
     }
 
     @Test
     void singleIntentDecompositionFallsBackToSingleQuery() {
         when(decomposition.decompose(eq("q"), anyInt())).thenReturn(List.of("q"));
-        SearchCandidate c = candidate("spring");
-        when(hybrid.search(eq("q"), anyInt(), any())).thenReturn(List.of(c));
-        assertThat(useCase(true).search("q", 5, SearchFilters.none())).containsExactly(c);
+        assertSingleQueryEcho(true);
     }
 
     @Test
@@ -65,8 +68,6 @@ class MultiIntentRetrievalUseCaseTest {
     @Test
     void decompositionFailureFallsBackToSingleQuery() {
         when(decomposition.decompose(any(), anyInt())).thenThrow(new RuntimeException("llm down"));
-        SearchCandidate c = candidate("spring");
-        when(hybrid.search(eq("q"), anyInt(), any())).thenReturn(List.of(c));
-        assertThat(useCase(true).search("q", 5, SearchFilters.none())).containsExactly(c);
+        assertSingleQueryEcho(true);
     }
 }

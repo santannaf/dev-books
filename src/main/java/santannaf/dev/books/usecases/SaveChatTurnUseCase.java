@@ -22,17 +22,6 @@ public class SaveChatTurnUseCase {
     }
 
     /**
-     * Anexa o turno à conversa, criando-a se necessário, e retorna o {@code conversationId} usado
-     * (novo quando ausente/ inválido).
-     */
-    public String save(String conversationId, String question, String answer,
-                       List<Citation> citations, boolean insufficientContext) {
-        String resolvedId = resolveConversationId(conversationId);
-        saveWithId(resolvedId, question, answer, citations, insufficientContext);
-        return resolvedId;
-    }
-
-    /**
      * Persiste o turno num {@code conversationId} JÁ resolvido (UUID válido). Útil para o streaming
      * resolver o id UMA vez e ecoar o MESMO id no {@code done} mesmo se a gravação degradar — sem
      * re-cunhar um id diferente. Não re-resolve (o chamador garante um id válido).

@@ -11,8 +11,6 @@ public record SearchProperties(
         Integer rerankTopN,
         Boolean rerankEnabled,
         String rerankModel,
-        Integer topKDefault,
-        Integer topKMax,
         Boolean multiQueryEnabled,
         Integer maxSubQueries,
         Double mmrLambda) {
@@ -24,8 +22,6 @@ public record SearchProperties(
         rerankTopN = positive(rerankTopN, 20);
         rerankEnabled = rerankEnabled == null ? Boolean.TRUE : rerankEnabled;
         rerankModel = (rerankModel == null || rerankModel.isBlank()) ? "gpt-4o-mini" : rerankModel;
-        topKDefault = positive(topKDefault, 10);
-        topKMax = positive(topKMax, 50);
         // Recuperação multi-intent (multi-query + MMR): opt-in (default false, conservador).
         multiQueryEnabled = multiQueryEnabled != null && multiQueryEnabled;
         maxSubQueries = positive(maxSubQueries, 3);
@@ -34,10 +30,5 @@ public record SearchProperties(
 
     private static int positive(Integer value, int fallback) {
         return value == null || value <= 0 ? fallback : value;
-    }
-
-    public int resolveTopK(Integer requested) {
-        int value = requested == null || requested <= 0 ? topKDefault : requested;
-        return Math.min(value, topKMax);
     }
 }

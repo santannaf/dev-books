@@ -30,7 +30,7 @@ public class ApiExceptionHandler {
     }
 
     @ExceptionHandler(InvalidMarkdownFormatException.class)
-    @ResponseStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+    @ResponseStatus(HttpStatus.UNPROCESSABLE_CONTENT)
     public ErrorResponse handleInvalidFormat(InvalidMarkdownFormatException exception) {
         return new ErrorResponse(exception.getMessage());
     }

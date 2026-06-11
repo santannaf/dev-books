@@ -52,6 +52,16 @@ class ChatStreamControllerIT extends AbstractPostgresIT {
                 HttpResponse.BodyHandlers.ofString());
     }
 
+    /** Stub: o use case emite um único token e devolve {@code answer}; o id resolve para STUB_ID. */
+    private void stubStreamedAnswer(String token, ChatAnswer answer) {
+        when(answerQuestionUseCase.answerStreaming(any(), any(), any())).thenAnswer(invocation -> {
+            Consumer<String> onToken = invocation.getArgument(2);
+            onToken.accept(token);
+            return answer;
+        });
+        when(saveChatTurnUseCase.resolveConversationId(any())).thenReturn(STUB_ID);
+    }
+
     @Test
     void streamsTokenThenCitationsThenDoneAndPersistsTurn() throws Exception {
         when(answerQuestionUseCase.answerStreaming(eq("q"), any(), any())).thenAnswer(invocation -> {
@@ -86,12 +96,7 @@ class ChatStreamControllerIT extends AbstractPostgresIT {
 
     @Test
     void insufficientContextDoneCarriesFlag() throws Exception {
-        when(answerQuestionUseCase.answerStreaming(any(), any(), any())).thenAnswer(invocation -> {
-            Consumer<String> onToken = invocation.getArgument(2);
-            onToken.accept("Não sei: sem trechos.");
-            return new ChatAnswer("Não sei: sem trechos.", List.of(), true);
-        });
-        when(saveChatTurnUseCase.resolveConversationId(any())).thenReturn(STUB_ID);
+        stubStreamedAnswer("Não sei: sem trechos.", new ChatAnswer("Não sei: sem trechos.", List.of(), true));
 
         String body = postStream("{\"question\":\"algo obscuro\"}").body();
 
@@ -115,12 +120,7 @@ class ChatStreamControllerIT extends AbstractPostgresIT {
 
     @Test
     void doneFrameCarriesTruncatedFlag() throws Exception {
-        when(answerQuestionUseCase.answerStreaming(any(), any(), any())).thenAnswer(invocation -> {
-            Consumer<String> onToken = invocation.getArgument(2);
-            onToken.accept("resposta cortada");
-            return new ChatAnswer("resposta cortada", List.of(), false, true);
-        });
-        when(saveChatTurnUseCase.resolveConversationId(any())).thenReturn(STUB_ID);
+        stubStreamedAnswer("resposta cortada", new ChatAnswer("resposta cortada", List.of(), false, true));
 
         String body = postStream("{\"question\":\"q\"}").body();
 

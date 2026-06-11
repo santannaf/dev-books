@@ -11,7 +11,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import santannaf.dev.books.AbstractPostgresIT;
 
-/** Garante que a UI estática (static/) é servida na mesma origem e não sombreia a API /chat. */
+/** Garante que a UI estática (static/) é servida na mesma origem e não sombreia a API /chat/stream. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class StaticServingIT extends AbstractPostgresIT {
 
@@ -40,9 +40,9 @@ class StaticServingIT extends AbstractPostgresIT {
 
     @Test
     void chatApiStillReturnsJsonNotShadowedByStaticHandler() throws Exception {
-        // /chat continua mapeado pelo controller: pergunta em branco → 400 (não recurso estático/404).
+        // /chat/stream continua mapeado pelo controller: pergunta em branco → 400 (não estático/404).
         HttpResponse<String> response = http.send(
-                HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/chat"))
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/chat/stream"))
                         .header("content-type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString("{\"question\":\"  \"}"))
                         .build(),

@@ -1,6 +1,5 @@
 package santannaf.dev.books.dataproviders.client.http;
 
-import java.util.ArrayList;
 import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
@@ -44,24 +43,7 @@ public class LocalEmbeddingDataProvider implements EmbeddingProvider {
             throw new IllegalStateException("embedding response size mismatch for " + texts.size() + " inputs");
         }
 
-        List<float[]> vectors = new ArrayList<>(texts.size());
-        for (List<Double> raw : response.vectors()) {
-            float[] vector = toFloatArray(raw);
-            if (vector.length != properties.dimension()) {
-                throw new IllegalStateException(
-                        "unexpected embedding dimension " + vector.length + " (expected " + properties.dimension() + ")");
-            }
-            vectors.add(vector);
-        }
-        return vectors;
-    }
-
-    private static float[] toFloatArray(List<Double> values) {
-        float[] out = new float[values.size()];
-        for (int i = 0; i < values.size(); i++) {
-            out[i] = values.get(i).floatValue();
-        }
-        return out;
+        return EmbeddingVectors.toVectors(response.vectors(), properties.dimension());
     }
 
     record EmbeddingRequest(List<String> texts) {

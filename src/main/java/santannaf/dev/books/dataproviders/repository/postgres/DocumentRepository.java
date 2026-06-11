@@ -7,7 +7,7 @@ import org.springframework.data.jdbc.repository.query.Query;
 import org.springframework.data.repository.CrudRepository;
 
 /** Repositório Spring Data JDBC interno do agregado Document. */
-interface DocumentRepository extends CrudRepository<DocumentRecord, UUID> {
+public interface DocumentRepository extends CrudRepository<DocumentRecord, UUID> {
 
     Optional<DocumentRecord> findByBook(String book);
 

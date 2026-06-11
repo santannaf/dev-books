@@ -11,7 +11,6 @@ import santannaf.dev.books.providers.SaveDocumentProvider;
 
 /**
  * Persiste o agregado {@link Document} no Postgres (Spring Data JDBC), implementando as portas.
- *
  * {@code save} é idempotente por {@code book}: reusa o id do Document existente (UPDATE in-place, id
  * estável para o downstream) e o Spring Data substitui os capítulos do agregado; livro novo → INSERT.
  */

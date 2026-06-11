@@ -43,7 +43,7 @@ public class ChunkRepositoryDataProvider implements SaveChunkProvider, FindChunk
 
     @Override
     public void updateEmbedding(UUID chunkId, float[] embedding) {
-        jdbc.update("UPDATE chunk SET embedding = ?::vector WHERE id = ?", toVectorLiteral(embedding), chunkId);
+        jdbc.update("UPDATE chunk SET embedding = ?::vector WHERE id = ?", PgVector.literal(embedding), chunkId);
     }
 
     @Override
@@ -60,40 +60,7 @@ public class ChunkRepositoryDataProvider implements SaveChunkProvider, FindChunk
                         (Integer) rs.getObject("page_from"),
                         (Integer) rs.getObject("page_to"),
                         rs.getInt("token_count"),
-                        parseVector(rs.getString("emb"))),
+                        PgVector.parse(rs.getString("emb"))),
                 documentId);
-    }
-
-    private static String toVectorLiteral(float[] vector) {
-        StringBuilder sb = new StringBuilder("[");
-        for (int i = 0; i < vector.length; i++) {
-            if (i > 0) {
-                sb.append(',');
-            }
-            sb.append(vector[i]);
-        }
-        return sb.append(']').toString();
-    }
-
-    private static float[] parseVector(String text) {
-        if (text == null || text.isBlank()) {
-            return null;
-        }
-        String body = text.trim();
-        if (body.startsWith("[")) {
-            body = body.substring(1);
-        }
-        if (body.endsWith("]")) {
-            body = body.substring(0, body.length() - 1);
-        }
-        if (body.isBlank()) {
-            return new float[0];
-        }
-        String[] parts = body.split(",");
-        float[] out = new float[parts.length];
-        for (int i = 0; i < parts.length; i++) {
-            out[i] = Float.parseFloat(parts[i].trim());
-        }
-        return out;
     }
 }

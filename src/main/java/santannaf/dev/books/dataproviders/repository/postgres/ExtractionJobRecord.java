@@ -11,13 +11,12 @@ import org.springframework.data.relational.core.mapping.Table;
 
 /**
  * Linha de persistência do extraction job (Spring Data JDBC).
- *
  * PK UUID gerada em Java; o {@code job_id} (id compartilhado com o serviço Python) é coluna única,
  * distinta da PK. Implementa {@link Persistable} para que um registro novo seja tratado como INSERT
  * (id já preenchido em Java) e um existente como UPDATE.
  */
 @Table("extraction_jobs")
-class ExtractionJobRecord implements Persistable<UUID> {
+public class ExtractionJobRecord implements Persistable<UUID> {
 
     @Id
     private final UUID id;

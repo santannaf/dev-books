@@ -31,7 +31,7 @@ class OpenAiRerankDataProviderTest {
     private OpenAiRerankDataProvider provider(MockRestServiceServer[] holder, String responseContent) {
         RestClient.Builder builder = RestClient.builder().baseUrl("http://openai");
         holder[0] = MockRestServiceServer.bindTo(builder).build();
-        SearchProperties props = new SearchProperties(50, 50, 60, 20, true, "gpt-4o-mini", 10, 50, false, 3, 0.6);
+        SearchProperties props = new SearchProperties(50, 50, 60, 20, true, "gpt-4o-mini", false, 3, 0.6);
         OpenAiRerankDataProvider provider = new OpenAiRerankDataProvider(builder.build(), props);
         holder[0].expect(requestTo("http://openai/chat/completions"))
                 .andExpect(method(HttpMethod.POST))

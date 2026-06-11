@@ -1,13 +1,14 @@
 package santannaf.dev.books.dataproviders.client.http;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.ArrayList;
 import java.util.List;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import santannaf.dev.books.config.AnthropicProperties;
+import santannaf.dev.books.dataproviders.client.http.AnthropicMessagesApi.Message;
+import santannaf.dev.books.dataproviders.client.http.AnthropicMessagesApi.MessagesRequest;
+import santannaf.dev.books.dataproviders.client.http.AnthropicMessagesApi.MessagesResponse;
 import santannaf.dev.books.providers.QueryDecompositionProvider;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -34,28 +35,21 @@ public class AnthropicQueryDecompositionDataProvider implements QueryDecompositi
             RestClient anthropicRestClient, AnthropicProperties properties) {
         this.restClient = anthropicRestClient;
         this.properties = properties;
-        String key = System.getenv("ANTHROPIC_API_KEY");
-        this.apiKey = key == null ? "" : key;
+        this.apiKey = AnthropicMessagesApi.apiKeyFromEnv();
     }
 
     @Override
     public List<String> decompose(String question, int maxSubQueries) {
         MessagesResponse response;
         try {
-            response = restClient.post()
-                    .uri("/v1/messages")
-                    .header("x-api-key", apiKey)
-                    .header("anthropic-version", properties.version())
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(new MessagesRequest(MODEL, MAX_TOKENS, systemPrompt(maxSubQueries),
-                            List.of(new Message("user", question))))
-                    .retrieve()
-                    .body(MessagesResponse.class);
+            response = AnthropicMessagesApi.postMessages(restClient, apiKey, properties,
+                    new MessagesRequest(MODEL, MAX_TOKENS, systemPrompt(maxSubQueries),
+                            List.of(new Message("user", question))));
         } catch (RestClientException error) {
             // Falha HTTP (cota/rede) → runtime; o use case cai para single-query (sem vazar a chave).
             throw new IllegalStateException("query decomposition request failed");
         }
-        List<String> subs = parseArray(text(response), maxSubQueries);
+        List<String> subs = parseArray(AnthropicMessagesApi.text(response), maxSubQueries);
         return subs.isEmpty() ? List.of(question) : subs;
     }
 
@@ -64,19 +58,6 @@ public class AnthropicQueryDecompositionDataProvider implements QueryDecompositi
                 + "INTENÇÃO distinta (ex.: um conceito e um domínio de aplicação). Cada sub-consulta deve "
                 + "ser autônoma e recuperável por busca. Se a pergunta tiver uma única intenção, devolva um "
                 + "array com uma só string. Responda APENAS com um array JSON de strings, nada mais.";
-    }
-
-    private static String text(MessagesResponse response) {
-        if (response == null || response.content() == null) {
-            return "";
-        }
-        StringBuilder sb = new StringBuilder();
-        for (ContentBlock block : response.content()) {
-            if ("text".equals(block.type()) && block.text() != null) {
-                sb.append(block.text());
-            }
-        }
-        return sb.toString();
     }
 
     /** Extrai o primeiro array JSON de strings; trunca a maxSubQueries; descarta vazios. Falha → vazio. */
@@ -101,18 +82,5 @@ public class AnthropicQueryDecompositionDataProvider implements QueryDecompositi
         } catch (RuntimeException ignored) {
             return List.of();
         }
-    }
-
-    record MessagesRequest(String model, @JsonProperty("max_tokens") int maxTokens, String system,
-                           List<Message> messages) {
-    }
-
-    record Message(String role, String content) {
-    }
-
-    record MessagesResponse(List<ContentBlock> content) {
-    }
-
-    record ContentBlock(String type, String text) {
     }
 }

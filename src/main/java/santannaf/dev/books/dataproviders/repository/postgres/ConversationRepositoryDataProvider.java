@@ -4,7 +4,6 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
@@ -41,6 +40,12 @@ public class ConversationRepositoryDataProvider
     private static final int MAX_TITLE_LENGTH = 80;
     private static final TypeReference<List<Citation>> CITATIONS_TYPE = new TypeReference<>() {
     };
+
+    // SQL 100% constante (valores só via ?): primeira página e página por seek (sem OFFSET).
+    private static final String LIST_SELECT = "SELECT id, title, updated_at FROM conversation ";
+    private static final String LIST_ORDER = "ORDER BY updated_at DESC, id DESC LIMIT ?";
+    private static final String LIST_FIRST_PAGE = LIST_SELECT + LIST_ORDER;
+    private static final String LIST_AFTER_CURSOR = LIST_SELECT + "WHERE (updated_at, id) < (?, ?) " + LIST_ORDER;
 
     // ObjectMapper não é um bean neste app (mesmo padrão do SharedDirBookMarkdownDataProvider);
     // instanciado aqui. Stateless/thread-safe após configurado — seguro como campo compartilhado.
@@ -106,17 +111,10 @@ public class ConversationRepositoryDataProvider
         }
         Cursor seek = decodeCursor(cursor);
 
-        StringBuilder sql = new StringBuilder("SELECT id, title, updated_at FROM conversation ");
-        List<Object> params = new ArrayList<>();
-        if (seek != null) {
-            sql.append("WHERE (updated_at, id) < (?, ?) "); // seek (sem OFFSET)
-            params.add(seek.updatedAt());
-            params.add(seek.id());
-        }
-        sql.append("ORDER BY updated_at DESC, id DESC LIMIT ?");
-        params.add(limit + 1); // +1 sonda se há próxima página
-
-        List<ConversationSummary> rows = jdbc.query(sql.toString(), summaryMapper(), params.toArray());
+        int probeLimit = limit + 1; // +1 sonda se há próxima página
+        List<ConversationSummary> rows = seek == null
+                ? jdbc.query(LIST_FIRST_PAGE, summaryMapper(), probeLimit)
+                : jdbc.query(LIST_AFTER_CURSOR, summaryMapper(), seek.updatedAt(), seek.id(), probeLimit);
 
         if (rows.size() <= limit) {
             return new ConversationPage(rows, null); // não há mais resultados
@@ -134,7 +132,7 @@ public class ConversationRepositoryDataProvider
         }
         List<Conversation> heads = jdbc.query(
                 "SELECT id, title, created_at, updated_at FROM conversation WHERE id = ?",
-                (rs, row) -> new Conversation(
+                (rs, _) -> new Conversation(
                         rs.getObject("id", UUID.class),
                         rs.getString("title"),
                         rs.getObject("created_at", OffsetDateTime.class),
@@ -144,7 +142,7 @@ public class ConversationRepositoryDataProvider
         if (heads.isEmpty()) {
             return Optional.empty();
         }
-        Conversation head = heads.get(0);
+        Conversation head = heads.getFirst();
         return Optional.of(new Conversation(
                 head.id(), head.title(), head.createdAt(), head.updatedAt(), history(conversationId)));
     }
@@ -152,7 +150,7 @@ public class ConversationRepositoryDataProvider
     // ---- mappers -----------------------------------------------------------------
 
     private RowMapper<ChatMessage> messageMapper() {
-        return (rs, row) -> new ChatMessage(
+        return (rs, _) -> new ChatMessage(
                 rs.getObject("id", UUID.class),
                 MessageRole.fromWire(rs.getString("role")),
                 rs.getString("content"),
@@ -162,7 +160,7 @@ public class ConversationRepositoryDataProvider
     }
 
     private static RowMapper<ConversationSummary> summaryMapper() {
-        return (rs, row) -> new ConversationSummary(
+        return (rs, _) -> new ConversationSummary(
                 rs.getObject("id", UUID.class),
                 rs.getString("title"),
                 rs.getObject("updated_at", OffsetDateTime.class));

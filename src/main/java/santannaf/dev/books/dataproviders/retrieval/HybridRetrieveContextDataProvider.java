@@ -26,8 +26,7 @@ public class HybridRetrieveContextDataProvider implements RetrieveContextProvide
 
     @Override
     public List<RetrievedChunk> retrieve(String question) {
-        return hybridSearchUseCase.search(question, properties.contextTopK(), SearchFilters.none()).stream()
-                .map(c -> new RetrievedChunk(c.text(), c.book(), c.page(), c.score()))
-                .toList();
+        return RetrievedChunks.from(
+                hybridSearchUseCase.search(question, properties.contextTopK(), SearchFilters.none()));
     }
 }

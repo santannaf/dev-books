@@ -86,7 +86,7 @@ public class OpenAiRerankDataProvider implements RerankProvider {
         if (response == null || response.choices() == null || response.choices().isEmpty()) {
             return "";
         }
-        Message message = response.choices().get(0).message();
+        Message message = response.choices().getFirst().message();
         return message == null || message.content() == null ? "" : message.content();
     }
 

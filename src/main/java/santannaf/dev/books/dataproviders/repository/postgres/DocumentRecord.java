@@ -21,7 +21,7 @@ import santannaf.dev.books.entities.ExtractorName;
  * {@code created_at}/{@code updated_at} ficam a cargo dos defaults do banco (não mapeados aqui).
  */
 @Table("document")
-class DocumentRecord implements Persistable<UUID> {
+public class DocumentRecord implements Persistable<UUID> {
 
     @Id
     private final UUID id;

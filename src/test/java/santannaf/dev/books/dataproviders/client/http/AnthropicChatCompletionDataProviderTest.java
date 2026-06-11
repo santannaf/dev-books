@@ -19,17 +19,17 @@ import santannaf.dev.books.exceptions.ChatCompletionException;
 
 class AnthropicChatCompletionDataProviderTest {
 
+    private final RestClient.Builder builder = RestClient.builder().baseUrl("http://anthropic");
+    private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    private final AnthropicChatCompletionDataProvider provider =
+            new AnthropicChatCompletionDataProvider(builder.build(), props());
+
     private AnthropicProperties props() {
         return new AnthropicProperties("http://anthropic", "claude-opus-4-8", 1024, "2023-06-01", 5000, 60000, 8);
     }
 
     @Test
     void postsMessagesWithHeadersAndParsesText() {
-        RestClient.Builder builder = RestClient.builder().baseUrl("http://anthropic");
-        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-        AnthropicChatCompletionDataProvider provider =
-                new AnthropicChatCompletionDataProvider(builder.build(), props());
-
         server.expect(requestTo("http://anthropic/v1/messages"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("anthropic-version", "2023-06-01"))
@@ -46,11 +46,6 @@ class AnthropicChatCompletionDataProviderTest {
 
     @Test
     void errorStatusBecomesChatCompletionException() {
-        RestClient.Builder builder = RestClient.builder().baseUrl("http://anthropic");
-        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-        AnthropicChatCompletionDataProvider provider =
-                new AnthropicChatCompletionDataProvider(builder.build(), props());
-
         server.expect(requestTo("http://anthropic/v1/messages")).andRespond(withServerError());
 
         assertThatThrownBy(() -> provider.complete("s", "p"))

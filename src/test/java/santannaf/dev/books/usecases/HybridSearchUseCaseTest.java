@@ -36,14 +36,19 @@ class HybridSearchUseCaseTest {
     }
 
     private HybridSearchUseCase useCase(boolean rerankEnabled) {
-        SearchProperties props = new SearchProperties(50, 50, 60, 20, rerankEnabled, "gpt-4o-mini", 10, 50, false, 3, 0.6);
+        SearchProperties props = new SearchProperties(50, 50, 60, 20, rerankEnabled, "gpt-4o-mini", false, 3, 0.6);
         return new HybridSearchUseCase(embedding, vector, lexical, rerank, props);
+    }
+
+    /** Arrange comum: embedding da consulta ok e busca vetorial devolvendo c1 e c2. */
+    private void stubEmbeddingAndVectorHits() {
+        when(embedding.embed(anyList())).thenReturn(List.of(new float[]{1, 0, 0}));
+        when(vector.search(any(), anyInt(), any())).thenReturn(List.of(candidate(c1), candidate(c2)));
     }
 
     @Test
     void happyPathEmbedsSearchesFusesReranksTruncates() {
-        when(embedding.embed(anyList())).thenReturn(List.of(new float[]{1, 0, 0}));
-        when(vector.search(any(), anyInt(), any())).thenReturn(List.of(candidate(c1), candidate(c2)));
+        stubEmbeddingAndVectorHits();
         when(lexical.search(eq("q"), anyInt(), any())).thenReturn(List.of(candidate(c2)));
         when(rerank.rerank(eq("q"), anyList())).thenReturn(List.of(candidate(c2), candidate(c1)));
 
@@ -56,8 +61,7 @@ class HybridSearchUseCaseTest {
 
     @Test
     void skipsRerankWhenDisabled() {
-        when(embedding.embed(anyList())).thenReturn(List.of(new float[]{1, 0, 0}));
-        when(vector.search(any(), anyInt(), any())).thenReturn(List.of(candidate(c1), candidate(c2)));
+        stubEmbeddingAndVectorHits();
         when(lexical.search(any(), anyInt(), any())).thenReturn(List.of());
 
         List<SearchCandidate> result = useCase(false).search("q", 10, SearchFilters.none());
@@ -68,8 +72,7 @@ class HybridSearchUseCaseTest {
 
     @Test
     void fallsBackToRrfWhenRerankFails() {
-        when(embedding.embed(anyList())).thenReturn(List.of(new float[]{1, 0, 0}));
-        when(vector.search(any(), anyInt(), any())).thenReturn(List.of(candidate(c1), candidate(c2)));
+        stubEmbeddingAndVectorHits();
         when(lexical.search(any(), anyInt(), any())).thenReturn(List.of(candidate(c2)));
         when(rerank.rerank(any(), anyList())).thenThrow(new RuntimeException("rerank down"));
 

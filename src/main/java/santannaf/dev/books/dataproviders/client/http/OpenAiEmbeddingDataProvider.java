@@ -1,6 +1,7 @@
 package santannaf.dev.books.dataproviders.client.http;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
@@ -39,26 +40,10 @@ public class OpenAiEmbeddingDataProvider implements EmbeddingProvider {
         }
 
         List<EmbeddingData> ordered = new ArrayList<>(response.data());
-        ordered.sort((a, b) -> Integer.compare(a.index(), b.index()));
+        ordered.sort(Comparator.comparingInt(EmbeddingData::index));
 
-        List<float[]> vectors = new ArrayList<>(ordered.size());
-        for (EmbeddingData item : ordered) {
-            float[] vector = toFloatArray(item.embedding());
-            if (vector.length != properties.dimension()) {
-                throw new IllegalStateException(
-                        "unexpected embedding dimension " + vector.length + " (expected " + properties.dimension() + ")");
-            }
-            vectors.add(vector);
-        }
-        return vectors;
-    }
-
-    private static float[] toFloatArray(List<Double> values) {
-        float[] out = new float[values.size()];
-        for (int i = 0; i < values.size(); i++) {
-            out[i] = values.get(i).floatValue();
-        }
-        return out;
+        return EmbeddingVectors.toVectors(
+                ordered.stream().map(EmbeddingData::embedding).toList(), properties.dimension());
     }
 
     record EmbeddingRequest(String model, List<String> input) {

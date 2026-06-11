@@ -16,16 +16,13 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import santannaf.dev.books.config.AnthropicProperties;
 import santannaf.dev.books.entities.ChatAnswer;
-import santannaf.dev.books.entrypoint.controller.api.ChatController.ChatRequest;
-import santannaf.dev.books.entrypoint.controller.api.ChatController.CitationDto;
 import santannaf.dev.books.usecases.AnswerQuestionUseCase;
 import santannaf.dev.books.usecases.SaveChatTurnUseCase;
 
 /**
  * Chat RAG por streaming (SSE). Protocolo: {@code token*} → {@code citations} → {@code done} no
  * sucesso; {@code error} terminal em falha após o início do stream. Pergunta em branco → 400 antes do
- * stream. O caminho não-streaming {@code POST /chat} ({@link ChatController}) permanece inalterado.
- * Ao concluir com sucesso, o turno é persistido de forma durável (apenas no {@code done}).
+ * stream. Ao concluir com sucesso, o turno é persistido de forma durável (apenas no {@code done}).
  */
 @RestController
 public class ChatStreamController {
@@ -70,7 +67,7 @@ public class ChatStreamController {
         ScheduledFuture<?> heartbeat = sseHeartbeatScheduler.scheduleAtFixedRate(
                 () -> heartbeat(emitter), HEARTBEAT_SECONDS, HEARTBEAT_SECONDS, TimeUnit.SECONDS);
         emitter.onCompletion(() -> heartbeat.cancel(true));
-        emitter.onError(error -> heartbeat.cancel(true));
+        emitter.onError(_ -> heartbeat.cancel(true));
         emitter.onTimeout(() -> {
             heartbeat.cancel(true);
             emitter.complete();
@@ -80,9 +77,7 @@ public class ChatStreamController {
             try {
                 ChatAnswer answer = answerQuestionUseCase.answerStreaming(question, conversationId,
                         token -> send(emitter, "token", new TokenData(token)));
-                send(emitter, "citations", new CitationsData(answer.citations().stream()
-                        .map(c -> new CitationDto(c.marker(), c.book(), c.page(), c.score()))
-                        .toList()));
+                send(emitter, "citations", new CitationsData(CitationDto.from(answer.citations())));
                 // Persiste o turno SÓ aqui (done bem-sucedido): texto completo + citações. Nunca em
                 // error/abort (esses caminhos não chegam a esta linha).
                 String resolvedId = persistTurnQuietly(conversationId, question, answer);
@@ -121,9 +116,13 @@ public class ChatStreamController {
         return resolvedId;
     }
 
+    private static void emit(SseEmitter emitter, String name, Object data) throws IOException {
+        emitter.send(SseEmitter.event().name(name).data(data, MediaType.APPLICATION_JSON));
+    }
+
     private void send(SseEmitter emitter, String name, Object data) {
         try {
-            emitter.send(SseEmitter.event().name(name).data(data, MediaType.APPLICATION_JSON));
+            emit(emitter, name, data);
         } catch (IOException | IllegalStateException terminal) {
             // IOException = cliente desconectou; IllegalStateException = emitter já completou (timeout/erro).
             // Nos dois casos o stream acabou: encerra quieto (ClientGone), sem logar falha nem tentar
@@ -134,7 +133,7 @@ public class ChatStreamController {
 
     private void sendQuietly(SseEmitter emitter, String name, Object data) {
         try {
-            emitter.send(SseEmitter.event().name(name).data(data, MediaType.APPLICATION_JSON));
+            emit(emitter, name, data);
         } catch (IOException | RuntimeException ignored) {
             // best-effort terminal frame; client may already be gone
         }
@@ -146,6 +145,10 @@ public class ChatStreamController {
         } catch (IOException | RuntimeException ignored) {
             // disconnect is handled on the next data send
         }
+    }
+
+    /** Corpo da requisição: pergunta + id opcional da conversa para continuar o histórico. */
+    public record ChatRequest(String question, String conversationId) {
     }
 
     record TokenData(String text) {

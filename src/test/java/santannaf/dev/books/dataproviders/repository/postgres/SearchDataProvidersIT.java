@@ -49,14 +49,9 @@ class SearchDataProvidersIT extends AbstractPostgresIT {
     }
 
     private static String hot(int index) {
-        StringBuilder sb = new StringBuilder("[");
-        for (int i = 0; i < 1024; i++) {
-            if (i > 0) {
-                sb.append(',');
-            }
-            sb.append(i == index ? "1" : "0");
-        }
-        return sb.append(']').toString();
+        float[] vector = new float[1024];
+        vector[index] = 1f;
+        return PgVector.literal(vector);
     }
 
     @Test

@@ -117,19 +117,14 @@ Config `devbooks.embedding.*`: `provider` (local), `service-url`, `dimension` (1
 (`BAAI/bge-m3`), `batch-size`; `devbooks.chunking.*` (`maxTokens` 512, `overlapTokens` 64). Trocar de
 modelo/dimensão depois de haver dados exige **re-embed** (runbook na migration `V5`).
 
-## Busca híbrida (POST /search)
+## Busca híbrida (recuperação do chat)
 
 Recuperação vetorial (KNN cosseno no pgvector) + lexical (full-text PT-BR) fundidas por **RRF** e
-reranqueadas por LLM (OpenAI `gpt-4o-mini`, opcional):
-
-```bash
-curl -X POST localhost:8080/search -H 'content-type: application/json' \
-  -d '{"query":"arquitetura de microsserviços","topK":10,"filters":{"book":"<livro>"}}'
-# → [{ chunkId, book, page, score, text }, ...]
-```
+reranqueadas por LLM (OpenAI `gpt-4o-mini`, opcional). É o estágio de recuperação do chat — não há
+endpoint público de busca (o `POST /search` foi removido por não ter consumidores).
 
 Config `devbooks.search.*`: `kVector`/`kLexical` (50), `rrfK` (60), `rerankTopN` (20),
-`rerankEnabled` (true), `rerankModel` (`gpt-4o-mini`), `topKDefault` (10), `topKMax`. O rerank é
+`rerankEnabled` (true), `rerankModel` (`gpt-4o-mini`). O rerank é
 opcional: se desligado/indisponível, cai para a ordem do RRF. Migration V4 cria o índice GIN de
 full-text. Reusa `OPEN_AI_API_KEY`.
 
@@ -141,29 +136,25 @@ sub-queries por intent (LLM barato, Anthropic `claude-haiku-4-5` — não usa Op
 fundidos por **RRF** e o top-K final é selecionado por **MMR** (diversidade) — assim ambos os intents
 entram. Config: `multiQueryEnabled` (default **false**), `maxSubQueries` (3), `mmrLambda` (0.6,
 relevância × diversidade). Desabilitado ou em falha de decomposição → cai para a busca single-query
-atual (sem custo extra). Vale para `/search` e `/chat`.
+atual (sem custo extra). Vale para o chat (`/chat/stream`).
 
-## Chat RAG com citações (POST /chat)
+## Chat RAG com citações (POST /chat/stream)
 
 Pergunta → recupera contexto pela busca híbrida → Claude (Anthropic) responde **apoiado só nos
 trechos**, com **citações rastreáveis** (`[n]` → livro/página/score). Sem contexto suficiente,
-responde honestamente que não sabe (sem alucinar):
+responde honestamente que não sabe (sem alucinar). A entrada é única, por **SSE** (`POST /chat/stream`,
+consumido pela UI web — seção abaixo); o `POST /chat` não-streaming foi removido por não ter
+consumidores.
 
-```bash
-export ANTHROPIC_API_KEY=sk-ant-...                     # chave da Anthropic (só via env)
-curl -X POST localhost:8080/chat -H 'content-type: application/json' \
-  -d '{"question":"O que é um agregado em DDD?","conversationId":"opcional"}'
-# → { answer, conversationId, insufficientContext, citations:[{ marker, book, page, score }] }
-```
-
-Cliente via `RestClient` em `POST /v1/messages` (sem SDK), headers `x-api-key` + `anthropic-version`.
+Cliente streaming via JDK `HttpClient` em `POST /v1/messages` (sem SDK), headers `x-api-key` +
+`anthropic-version`; a sumarização map-reduce usa o `RestClient` bufferizante no mesmo endpoint.
 Config `devbooks.anthropic.*`: `model` (default `claude-opus-4-8`; `claude-sonnet-4-6` p/ custo),
 `maxTokens` (1024), `version` (`2023-06-01`), `connectTimeoutMs`/`readTimeoutMs`, `contextTopK` (8).
-Falha da API Anthropic → `502` sem vazar a chave; pergunta vazia → `400`.
+Falha da API Anthropic → frame `error` no stream (sem vazar a chave); pergunta vazia → `400`.
 
 ## Persistência de conversas (GET /conversations)
 
-O chat **deixou de ser stateless**: cada turno de `/chat` e `/chat/stream` é gravado de forma durável
+O chat **deixou de ser stateless**: cada turno do `/chat/stream` é gravado de forma durável
 no Postgres (migration **V7**: tabelas `conversation` e `chat_message`, citações em `JSONB`). O
 `conversationId` (UUID cunhado no cliente, ecoado nas respostas) agora **sobrevive a reinícios e ao
 fechamento da janela/app**. O streaming grava **só no `done` bem-sucedido** (nunca turnos
@@ -194,7 +185,7 @@ export ANTHROPIC_API_KEY=sk-ant-...
 
 A resposta é transmitida por **SSE** (`POST /chat/stream`): eventos `token` (delta) → `citations`
 → `done`; `error` terminal em falha após o início. O backend consome o streaming da Anthropic via
-JDK `HttpClient` (o `RestClient` bufferizante segue só no `/chat` não-streaming) numa virtual thread
+JDK `HttpClient` (o `RestClient` bufferizante segue na sumarização map-reduce) numa virtual thread
 (`SseEmitter`); as citações são mapeadas sobre o texto completo e enviadas no frame `citations`. A
 chave fica **só no servidor**. A UI faz render de Markdown seguro (escape-first, XSS impossível),
 painel de citações clicável (`[n]` ↔ fonte), histórico multi-turno **durável no servidor** (recarrega
@@ -206,7 +197,7 @@ ao reabrir; botão **Conversas** lista e reabre conversas anteriores) e estados 
 ## Resumo de livro pelo chat ("resuma o livro X")
 
 Sumarização do **livro inteiro** não tem endpoint nem UI próprios — a entrada é a **mesma** do chat
-(`/chat` e `/chat/stream`). Basta **pedir**: quando a mensagem pede para resumir um livro/os capítulos
+(`/chat/stream`). Basta **pedir**: quando a mensagem pede para resumir um livro/os capítulos
 (ex.: "resuma cada capítulo de Domain-Driven Design"), o `AnswerQuestionUseCase` detecta a intenção,
 resolve qual livro ingerido foi citado e roteia para a sumarização **estrutural** — percorre
 `document_chapter` em ordem e resume **cada** capítulo a partir do seu próprio conteúdo (**map**) +

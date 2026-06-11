@@ -26,6 +26,7 @@ public class ExtractionServiceHttpDataProvider implements TriggerExtractionProvi
                 .body(new TriggerRequest(pdfPath))
                 .retrieve()
                 .body(TriggerResponse.class);
+        assert response != null;
         return new RemoteJob(response.jobId(), response.book(), response.status());
     }
 
@@ -35,6 +36,7 @@ public class ExtractionServiceHttpDataProvider implements TriggerExtractionProvi
                 .uri("/extractions/{jobId}", jobId)
                 .retrieve()
                 .body(StatusResponse.class);
+        assert response != null;
         return new RemoteStatus(response.status(), response.extractorUsed(), response.markdownPath(), response.error());
     }
 

@@ -9,7 +9,6 @@ import org.springframework.web.bind.annotation.RestController;
 import santannaf.dev.books.entities.ChatMessage;
 import santannaf.dev.books.entities.Conversation;
 import santannaf.dev.books.entities.ConversationPage;
-import santannaf.dev.books.entrypoint.controller.api.ChatController.CitationDto;
 import santannaf.dev.books.usecases.GetConversationUseCase;
 import santannaf.dev.books.usecases.ListConversationsUseCase;
 
@@ -54,14 +53,11 @@ public class ConversationController {
     }
 
     private static MessageDto toMessageDto(ChatMessage message) {
-        List<CitationDto> citations = message.citations().stream()
-                .map(c -> new CitationDto(c.marker(), c.book(), c.page(), c.score()))
-                .toList();
         return new MessageDto(
                 message.id().toString(),
                 message.role().wire(),
                 message.content(),
-                citations,
+                CitationDto.from(message.citations()),
                 message.insufficientContext(),
                 iso(message.createdAt()));
     }

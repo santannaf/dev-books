@@ -1,6 +1,5 @@
 package santannaf.dev.books.dataproviders.client.http;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -13,11 +12,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import santannaf.dev.books.config.AnthropicProperties;
+import santannaf.dev.books.dataproviders.client.http.AnthropicMessagesApi.Message;
+import santannaf.dev.books.dataproviders.client.http.AnthropicMessagesApi.MessagesRequest;
+import santannaf.dev.books.dataproviders.client.http.AnthropicMessagesApi.MessagesResponse;
 import santannaf.dev.books.exceptions.ChatCompletionException;
 import santannaf.dev.books.providers.ChatCompletionProvider;
 import tools.jackson.databind.json.JsonMapper;
@@ -48,36 +49,20 @@ public class AnthropicChatCompletionDataProvider implements ChatCompletionProvid
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(properties.connectTimeoutMs()))
                 .build();
-        String key = System.getenv("ANTHROPIC_API_KEY");
-        this.apiKey = key == null ? "" : key;
+        this.apiKey = AnthropicMessagesApi.apiKeyFromEnv();
     }
 
     @Override
     public String complete(String system, String userPrompt) {
         try {
-            MessagesResponse response = restClient.post()
-                    .uri("/v1/messages")
-                    .header("x-api-key", apiKey)
-                    .header("anthropic-version", properties.version())
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(new MessagesRequest(
-                            properties.model(),
-                            properties.maxTokens(),
-                            system,
-                            List.of(new Message("user", userPrompt))))
-                    .retrieve()
-                    .body(MessagesResponse.class);
+            MessagesResponse response = AnthropicMessagesApi.postMessages(restClient, apiKey, properties,
+                    new MessagesRequest(properties.model(), properties.maxTokens(), system,
+                            List.of(new Message("user", userPrompt))));
 
             if (response == null || response.content() == null) {
                 throw new ChatCompletionException("empty response from chat provider");
             }
-            StringBuilder text = new StringBuilder();
-            for (ContentBlock block : response.content()) {
-                if ("text".equals(block.type()) && block.text() != null) {
-                    text.append(block.text());
-                }
-            }
-            return text.toString();
+            return AnthropicMessagesApi.text(response);
         } catch (RestClientException error) {
             throw new ChatCompletionException(SAFE_ERROR);
         }
@@ -115,7 +100,7 @@ public class AnthropicChatCompletionDataProvider implements ChatCompletionProvid
             while (it.hasNext()) {
                 String line = it.next();
                 if (line.isEmpty()) {
-                    if (data.length() > 0) {
+                    if (!data.isEmpty()) {
                         processEvent(data.toString(), full, onToken, truncated);
                         data.setLength(0);
                     }
@@ -133,7 +118,7 @@ public class AnthropicChatCompletionDataProvider implements ChatCompletionProvid
                 }
                 // event:/id:/retry: lines are ignored — the data JSON carries its own "type"
             }
-            if (data.length() > 0) {
+            if (!data.isEmpty()) {
                 processEvent(data.toString(), full, onToken, truncated);
             }
         }
@@ -174,18 +159,5 @@ public class AnthropicChatCompletionDataProvider implements ChatCompletionProvid
                 && "max_tokens".equals(stop.get("stop_reason"))) {
             truncated[0] = true; // modelo parou por atingir max_tokens → resposta truncada
         }
-    }
-
-    record MessagesRequest(String model, @JsonProperty("max_tokens") int maxTokens, String system,
-                           List<Message> messages) {
-    }
-
-    record Message(String role, String content) {
-    }
-
-    record MessagesResponse(List<ContentBlock> content) {
-    }
-
-    record ContentBlock(String type, String text) {
     }
 }

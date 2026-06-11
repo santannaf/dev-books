@@ -40,25 +40,30 @@ class AnswerQuestionUseCaseTest {
                 new RetrievedChunk("texto três", "Livro C", 30, 0.7));
     }
 
+    /** Arrange comum do RAG: três chunks recuperados e o modelo devolvendo {@code generated}. */
+    private void stubRagCompletion(String generated) {
+        when(retrieve.retrieve("q")).thenReturn(threeChunks());
+        when(chat.completeStream(any(), any(), any()))
+                .thenReturn(new ChatCompletionProvider.StreamResult(generated, false));
+    }
+
     @Test
     void buildsNumberedPromptWithSources() {
-        when(retrieve.retrieve("q")).thenReturn(threeChunks());
-        when(chat.complete(any(), any())).thenReturn("resposta");
+        stubRagCompletion("resposta");
 
-        useCase.answer("q", null);
+        useCase.answerStreaming("q", null, s -> { });
 
         ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
-        verify(chat).complete(any(), prompt.capture());
+        verify(chat).completeStream(any(), prompt.capture(), any());
         assertThat(prompt.getValue()).contains("[1]").contains("[2]").contains("[3]")
                 .contains("Livro A").contains("p. 10");
     }
 
     @Test
     void mapsCitedMarkersIgnoringOutOfRange() {
-        when(retrieve.retrieve("q")).thenReturn(threeChunks());
-        when(chat.complete(any(), any())).thenReturn("Conforme [1] e também [3]. (ver [9])");
+        stubRagCompletion("Conforme [1] e também [3]. (ver [9])");
 
-        ChatAnswer answer = useCase.answer("q", null);
+        ChatAnswer answer = useCase.answerStreaming("q", null, s -> { });
 
         assertThat(answer.insufficientContext()).isFalse();
         assertThat(answer.citations()).extracting(Citation::marker).containsExactly(1, 3);
@@ -68,22 +73,9 @@ class AnswerQuestionUseCaseTest {
 
     @Test
     void noMarkersYieldsEmptyCitations() {
-        when(retrieve.retrieve("q")).thenReturn(threeChunks());
-        when(chat.complete(any(), any())).thenReturn("resposta sem marcadores");
+        stubRagCompletion("resposta sem marcadores");
 
-        assertThat(useCase.answer("q", null).citations()).isEmpty();
-    }
-
-    @Test
-    void emptyContextAnswersDoNotKnowWithoutCallingModel() {
-        when(retrieve.retrieve("q")).thenReturn(List.of());
-
-        ChatAnswer answer = useCase.answer("q", null);
-
-        assertThat(answer.insufficientContext()).isTrue();
-        assertThat(answer.citations()).isEmpty();
-        assertThat(answer.answer()).containsIgnoringCase("não sei");
-        verify(chat, never()).complete(any(), any());
+        assertThat(useCase.answerStreaming("q", null, s -> { }).citations()).isEmpty();
     }
 
     @Test
@@ -143,7 +135,8 @@ class AnswerQuestionUseCaseTest {
                 new ChapterSummary(0, ChapterKind.CHAPTER, 1, "Contexto", "resumo do capítulo um", false),
                 new ChapterSummary(1, ChapterKind.CHAPTER, 2, "Vazio", "x", true))));
 
-        ChatAnswer answer = useCase.answer("resuma cada capítulo do livro Domain Driven Design", null);
+        ChatAnswer answer =
+                useCase.answerStreaming("resuma cada capítulo do livro Domain Driven Design", null, s -> { });
 
         assertThat(answer.insufficientContext()).isFalse();
         assertThat(answer.citations()).isEmpty();
@@ -152,19 +145,19 @@ class AnswerQuestionUseCaseTest {
                 .contains("Capítulo 1 — Contexto").contains("resumo do capítulo um")
                 .contains("Sem conteúdo suficiente"); // capítulo vazio marcado honestamente
         verify(retrieve, never()).retrieve(any());     // não passou pelo RAG top-K
-        verify(chat, never()).complete(any(), any());
+        verify(chat, never()).completeStream(any(), any(), any());
     }
 
     @Test
     void summarizeIntentWithoutResolvableBookAsksWhichBook() {
         when(findDocument.listBooks()).thenReturn(List.of("domain-driven-design", "clean-architecture"));
 
-        ChatAnswer answer = useCase.answer("resuma o livro que não existe no acervo", null);
+        ChatAnswer answer = useCase.answerStreaming("resuma o livro que não existe no acervo", null, s -> { });
 
         assertThat(answer.answer()).containsIgnoringCase("diga o nome do livro")
                 .contains("domain-driven-design").contains("clean-architecture");
         verify(summarize, never()).execute(any(), anyBoolean());
-        verify(chat, never()).complete(any(), any());
+        verify(chat, never()).completeStream(any(), any(), any());
     }
 
     @Test

@@ -72,13 +72,23 @@ class SummarizeBookUseCaseTest {
         return new DocumentChapter(ordinal, kind, number, title, null, null, content);
     }
 
-    @Test
-    void coversAllChaptersInBookOrder() {
-        Document doc = book("livro",
+    /** Cria o livro "livro" com os capítulos dados, registra no findDocument e o devolve. */
+    private Document givenBook(DocumentChapter... chapters) {
+        Document doc = book("livro", chapters);
+        when(findDocument.findByBook("livro")).thenReturn(Optional.of(doc));
+        return doc;
+    }
+
+    private Document givenThreeChapterBook() {
+        return givenBook(
                 chapter(0, ChapterKind.PREFACE, null, "Prefácio", "uma duas tres quatro"),
                 chapter(1, ChapterKind.CHAPTER, 1, "Cap 1", "alpha beta gama delta"),
                 chapter(2, ChapterKind.CHAPTER, 2, "Cap 2", "um dois tres quatro cinco"));
-        when(findDocument.findByBook("livro")).thenReturn(Optional.of(doc));
+    }
+
+    @Test
+    void coversAllChaptersInBookOrder() {
+        Document doc = givenThreeChapterBook();
 
         BookSummary result = useCase.execute("livro", false);
 
@@ -93,8 +103,7 @@ class SummarizeBookUseCaseTest {
     @Test
     void foldsAChapterThatExceedsTheTokenBudget() {
         String huge = String.join(" ", Collections.nCopies(24, "palavra")); // 24 > mapMaxTokens(10)
-        Document doc = book("livro", chapter(0, ChapterKind.CHAPTER, 1, "Grande", huge));
-        when(findDocument.findByBook("livro")).thenReturn(Optional.of(doc));
+        givenBook(chapter(0, ChapterKind.CHAPTER, 1, "Grande", huge));
 
         BookSummary result = useCase.execute("livro", false);
 
@@ -108,10 +117,9 @@ class SummarizeBookUseCaseTest {
 
     @Test
     void emptyChapterIsHonestlyFlaggedWithoutCallingTheModel() {
-        Document doc = book("livro",
+        givenBook(
                 chapter(0, ChapterKind.CHAPTER, 1, "Cheio", "alpha beta gama delta"),
                 chapter(1, ChapterKind.CHAPTER, 2, "Vazio", "   "));
-        when(findDocument.findByBook("livro")).thenReturn(Optional.of(doc));
 
         BookSummary result = useCase.execute("livro", false);
 
@@ -125,8 +133,7 @@ class SummarizeBookUseCaseTest {
 
     @Test
     void allEmptyChaptersYieldHonestOverviewWithoutCallingTheModel() {
-        Document doc = book("livro", chapter(0, ChapterKind.CHAPTER, 1, "Vazio", ""));
-        when(findDocument.findByBook("livro")).thenReturn(Optional.of(doc));
+        Document doc = givenBook(chapter(0, ChapterKind.CHAPTER, 1, "Vazio", ""));
 
         BookSummary result = useCase.execute("livro", false);
 
@@ -139,8 +146,7 @@ class SummarizeBookUseCaseTest {
     @Test
     void secondRequestServedFromCacheWithoutCallingTheModel() {
         String content = "alpha beta gama delta";
-        Document doc = book("livro", chapter(0, ChapterKind.CHAPTER, 1, "Cap 1", content));
-        when(findDocument.findByBook("livro")).thenReturn(Optional.of(doc));
+        Document doc = givenBook(chapter(0, ChapterKind.CHAPTER, 1, "Cap 1", content));
         String hash = ContentHasher.sha256(content);
         when(cache.findChapterSummaries(doc.id()))
                 .thenReturn(Map.of(0, new CachedChapterSummary(hash, "CACHED", false)));
@@ -158,8 +164,7 @@ class SummarizeBookUseCaseTest {
     @Test
     void forceRecomputesIgnoringTheCache() {
         String content = "alpha beta gama delta";
-        Document doc = book("livro", chapter(0, ChapterKind.CHAPTER, 1, "Cap 1", content));
-        when(findDocument.findByBook("livro")).thenReturn(Optional.of(doc));
+        Document doc = givenBook(chapter(0, ChapterKind.CHAPTER, 1, "Cap 1", content));
         // Mesmo com cache disponível, force ignora a leitura e recomputa.
         when(cache.findChapterSummaries(doc.id()))
                 .thenReturn(Map.of(0, new CachedChapterSummary(ContentHasher.sha256(content), "CACHED", false)));
@@ -186,11 +191,7 @@ class SummarizeBookUseCaseTest {
 
     @Test
     void streamingEmitsEachChapterAsItIsReady() {
-        Document doc = book("livro",
-                chapter(0, ChapterKind.PREFACE, null, "Prefácio", "uma duas tres quatro"),
-                chapter(1, ChapterKind.CHAPTER, 1, "Cap 1", "alpha beta gama delta"),
-                chapter(2, ChapterKind.CHAPTER, 2, "Cap 2", "um dois tres quatro cinco"));
-        when(findDocument.findByBook("livro")).thenReturn(Optional.of(doc));
+        givenThreeChapterBook();
         List<ChapterSummary> emitted = Collections.synchronizedList(new ArrayList<>());
 
         BookSummary result = useCase.executeStreaming("livro", false, emitted::add);
@@ -203,8 +204,7 @@ class SummarizeBookUseCaseTest {
     @Test
     void staleCachedHashTriggersRecompute() {
         String content = "alpha beta gama delta";
-        Document doc = book("livro", chapter(0, ChapterKind.CHAPTER, 1, "Cap 1", content));
-        when(findDocument.findByBook("livro")).thenReturn(Optional.of(doc));
+        Document doc = givenBook(chapter(0, ChapterKind.CHAPTER, 1, "Cap 1", content));
         // Hash do cache não bate com o conteúdo atual (livro re-ingerido) → recomputa.
         when(cache.findChapterSummaries(doc.id()))
                 .thenReturn(Map.of(0, new CachedChapterSummary("hash-antigo", "CACHED", false)));

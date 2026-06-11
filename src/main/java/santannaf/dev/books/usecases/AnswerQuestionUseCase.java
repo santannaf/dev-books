@@ -22,8 +22,8 @@ import santannaf.dev.books.providers.FindDocumentProvider;
 import santannaf.dev.books.providers.RetrieveContextProvider;
 
 /**
- * Cérebro do chat: a ÚNICA porta de entrada do usuário ({@code /chat} e {@code /chat/stream}) passa
- * por aqui. Dois caminhos a partir da mesma pergunta:
+ * Cérebro do chat: a ÚNICA porta de entrada do usuário ({@code /chat/stream}) passa por aqui. Dois
+ * caminhos a partir da mesma pergunta:
  * <ul>
  *   <li><b>Resumo de livro</b> — quando o usuário pede "resuma o livro/os capítulos de X": roteia
  *       para o {@link SummarizeBookUseCase} (map-reduce estrutural sobre {@code document_chapter},
@@ -66,21 +66,8 @@ public class AnswerQuestionUseCase {
         this.findDocumentProvider = findDocumentProvider;
     }
 
-    public ChatAnswer answer(String question, String conversationId) {
-        if (isSummarizeBookIntent(question)) {
-            return summarizeBook(question);
-        }
-        List<RetrievedChunk> chunks = retrieveContextProvider.retrieve(question);
-        if (chunks.isEmpty()) {
-            return new ChatAnswer(NO_CONTEXT_ANSWER, List.of(), true); // guardrail: não chama o modelo
-        }
-
-        String generated = chatCompletionProvider.complete(SYSTEM_PROMPT, buildPrompt(question, chunks));
-        return new ChatAnswer(generated, mapCitations(generated, chunks), false);
-    }
-
     /**
-     * Variante streaming: repassa cada delta via {@code onToken}. No caminho de resumo, o texto
+     * Responde por streaming: repassa cada delta via {@code onToken}. No caminho de resumo, o texto
      * (visão geral + um bloco por capítulo, na ordem do livro) é emitido ao ficar pronto. No RAG,
      * mesmo guardrail (recuperação vazia emite o "não sei" como um token, sem chamar o modelo).
      */
@@ -100,15 +87,6 @@ public class AnswerQuestionUseCase {
     }
 
     // --- roteamento de resumo (entrada única: o chat) ---------------------------------------
-
-    private ChatAnswer summarizeBook(String question) {
-        List<String> books = findDocumentProvider.listBooks();
-        Optional<String> book = resolveBook(question, books);
-        if (book.isEmpty()) {
-            return new ChatAnswer(whichBookMessage(books), List.of(), true); // pede o livro, sem alucinar
-        }
-        return new ChatAnswer(renderSummary(summarizeBookUseCase.execute(book.get(), false)), List.of(), false);
-    }
 
     private ChatAnswer summarizeBookStreaming(String question, Consumer<String> onToken) {
         List<String> books = findDocumentProvider.listBooks();

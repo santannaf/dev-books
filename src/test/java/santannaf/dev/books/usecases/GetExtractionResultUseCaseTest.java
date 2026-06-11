@@ -48,11 +48,16 @@ class GetExtractionResultUseCaseTest {
         verify(read, never()).read(anyString());
     }
 
-    @Test
-    void doneReadsMarkdown() {
+    /** Job existente com status remoto DONE apontando para o markdown extraído. */
+    private void stubDoneStatus() {
         jobExists();
         when(status.getStatus("j1"))
                 .thenReturn(new RemoteStatus("DONE", "marker", "/shared/b/document.md", null));
+    }
+
+    @Test
+    void doneReadsMarkdown() {
+        stubDoneStatus();
         when(read.read("/shared/b/document.md")).thenReturn("# Book\n\ntext\n");
 
         ExtractionOutcome outcome = useCase.execute("j1");
@@ -67,9 +72,7 @@ class GetExtractionResultUseCaseTest {
 
     @Test
     void doneButMissingMarkdownPropagatesError() {
-        jobExists();
-        when(status.getStatus("j1"))
-                .thenReturn(new RemoteStatus("DONE", "marker", "/shared/b/document.md", null));
+        stubDoneStatus();
         when(read.read("/shared/b/document.md"))
                 .thenThrow(new MarkdownNotFoundException("missing"));
 

@@ -30,8 +30,7 @@ public class MultiIntentRetrieveContextDataProvider implements RetrieveContextPr
 
     @Override
     public List<RetrievedChunk> retrieve(String question) {
-        return retrieval.search(question, properties.contextTopK(), SearchFilters.none()).stream()
-                .map(c -> new RetrievedChunk(c.text(), c.book(), c.page(), c.score()))
-                .toList();
+        return RetrievedChunks.from(
+                retrieval.search(question, properties.contextTopK(), SearchFilters.none()));
     }
 }
